@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ilmizo</string>
+    <string name="title_activity_main">Ilmizo</string>
+    <string name="package_name">com.ilmizo.tarbiyah</string>
+    <string name="custom_url_scheme">com.ilmizo.tarbiyah</string>
+</resources>
