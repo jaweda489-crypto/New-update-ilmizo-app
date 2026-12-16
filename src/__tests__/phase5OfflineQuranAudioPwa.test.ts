@@ -361,7 +361,7 @@ test('Phase 5C — PWA Manifest & Icons Verification', () => {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
   assert.equal(manifest.short_name, 'Ilmizo');
   assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.start_url, '.'); // relative so GitHub Pages subpath + Android both work
   assert.equal(manifest.background_color, '#FDFBF7');
   assert.equal(manifest.theme_color, '#0F3826');
   assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);

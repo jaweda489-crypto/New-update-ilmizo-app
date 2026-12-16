@@ -3804,7 +3804,7 @@ export const AdultMoreSettingsScreen: React.FC = () => {
                 Saved on this device · Zero ads
               </span>
               <a
-                href="/privacy-policy.html"
+                href="privacy-policy.html"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="min-h-[40px] px-4 inline-flex items-center rounded-full bg-[#14532D] text-white text-xs font-extrabold hover:brightness-110"

@@ -1108,7 +1108,7 @@ async function loadCoreWbwBundle(): Promise<Record<string, SurahWbwDictionary> |
   if (!coreWbwBundlePromise) {
     coreWbwBundlePromise = (async () => {
       try {
-        const resp = await fetch('/data/quran-wbw-core.json');
+        const resp = await fetch('data/quran-wbw-core.json');
         if (!resp.ok) return null;
         return (await resp.json()) as Record<string, SurahWbwDictionary>;
       } catch {
