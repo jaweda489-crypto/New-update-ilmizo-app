@@ -42,13 +42,16 @@ jobs:
           bunx cap sync android
 
       - name: Restore optional Play Store upload keystore from GitHub Secrets
-        if: ${{ secrets.ILMIZO_KEYSTORE_BASE64 != '' }}
         env:
           ILMIZO_KEYSTORE_BASE64: ${{ secrets.ILMIZO_KEYSTORE_BASE64 }}
           ILMIZO_KEYSTORE_PASSWORD: ${{ secrets.ILMIZO_KEYSTORE_PASSWORD }}
           ILMIZO_KEY_ALIAS: ${{ secrets.ILMIZO_KEY_ALIAS }}
           ILMIZO_KEY_PASSWORD: ${{ secrets.ILMIZO_KEY_PASSWORD }}
         run: |
+          if [ -z "$ILMIZO_KEYSTORE_BASE64" ]; then
+            echo "No keystore secret set; skipping signing setup."
+            exit 0
+          fi
           echo "$ILMIZO_KEYSTORE_BASE64" | base64 -d > android/release-upload.jks
           cat <<EOF > android/keystore.properties
           storeFile=release-upload.jks
