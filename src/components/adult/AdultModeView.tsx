@@ -4467,9 +4467,9 @@ export const AdultModeView: React.FC = () => {
         const activeSeerah =
           SEERAH_TIMELINE.find((ev) => ev.id === selectedSeerahId) || SEERAH_TIMELINE[0];
         const thumbs = [
-          '/assets/illustrations/adult_mosque_banner.webp',
-          '/assets/illustrations/adult_calendar_mosque.webp',
-          '/assets/illustrations/adult_99names_scenic.webp',
+          'assets/illustrations/adult_mosque_banner.webp',
+          'assets/illustrations/adult_calendar_mosque.webp',
+          'assets/illustrations/adult_99names_scenic.webp',
         ];
 
         return (

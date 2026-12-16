@@ -157,7 +157,7 @@ test('Gap 2: Authentic Adhan MP3s, Hisn al-Muslim Dua MP3s, and 28 local isolate
   // All 28 Qaida letters must point to existing local MP3 files under /public/assets/audio/qaida/
   assert.equal(NOORANI_QAIDA_28_LETTERS.length, 28);
   for (const letter of NOORANI_QAIDA_28_LETTERS) {
-    assert.ok(letter.letterAudioMp3Url.startsWith('/assets/audio/qaida/'));
+    assert.ok(letter.letterAudioMp3Url.startsWith('assets/audio/qaida/'));
     const diskPath = path.join(PUBLIC_DIR, letter.letterAudioMp3Url.replace(/^\//, ''));
     assert.ok(fs.existsSync(diskPath), `Missing local Qaida letter MP3: ${diskPath}`);
     assert.ok(fs.statSync(diskPath).size > 2000, `Qaida MP3 suspiciously small: ${diskPath}`);

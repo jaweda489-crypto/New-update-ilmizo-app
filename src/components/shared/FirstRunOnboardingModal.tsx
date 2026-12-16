@@ -137,7 +137,7 @@ export const FirstRunOnboardingModal: React.FC<FirstRunOnboardingModalProps> = (
         {/* Scenic Deep Emerald & Warm Gold Welcome Hero */}
         <div className="relative overflow-hidden bg-gradient-to-b from-[#0A291B] via-[#0F3826] to-[#14532D] text-white px-5 pt-safe pb-5 shrink-0">
           <img
-            src="/assets/illustrations/adult_home_hero.webp"
+            src="assets/illustrations/adult_home_hero.webp"
             alt=""
             aria-hidden="true"
             className="absolute inset-0 w-full h-full object-cover opacity-25 mix-blend-luminosity pointer-events-none select-none"

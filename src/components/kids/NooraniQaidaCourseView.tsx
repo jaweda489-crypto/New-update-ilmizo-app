@@ -236,7 +236,7 @@ export const NooraniQaidaCourseView: React.FC<NooraniQaidaCourseViewProps> = ({
     if (params.letterAudioSlug) {
       audioManager.playAudioUrl({
         id: `qaida_course_${params.id}`,
-        url: `/assets/audio/qaida/${params.letterAudioSlug}.mp3`,
+        url: `assets/audio/qaida/${params.letterAudioSlug}.mp3`,
         allowTtsFallback: false,
         offlineUnavailableMessage: 'Letter audio clip unavailable.',
         rate: 0.95,
@@ -326,7 +326,7 @@ export const NooraniQaidaCourseView: React.FC<NooraniQaidaCourseViewProps> = ({
       if (idx >= slugs.length) return;
       audioManager.playAudioUrl({
         id: `qaida_join_seq_${idx}_${slugs[idx]}`,
-        url: `/assets/audio/qaida/${slugs[idx]}.mp3`,
+        url: `assets/audio/qaida/${slugs[idx]}.mp3`,
         allowTtsFallback: false,
         rate: 1.0,
         onEnded: () => playAt(idx + 1),

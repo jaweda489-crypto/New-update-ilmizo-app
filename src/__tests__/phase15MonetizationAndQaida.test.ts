@@ -96,7 +96,7 @@ test('Phase 15 (3) Every story in KIDS_STORIES maps to an existing compressed .w
   assert.ok(KIDS_STORIES.length >= 32);
   for (const story of KIDS_STORIES) {
     const coverPath = getStoryCoverArtwork(story);
-    assert.ok(coverPath.startsWith('/assets/illustrations/') && coverPath.endsWith('.webp'));
+    assert.ok(coverPath.startsWith('assets/illustrations/') && coverPath.endsWith('.webp'));
     const diskPath = path.join(process.cwd(), 'public', coverPath);
     assert.equal(fs.existsSync(diskPath), true, `Missing story cover file: ${diskPath}`);
   }

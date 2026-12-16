@@ -56,7 +56,7 @@ export const KhatamPlannerCard: React.FC<KhatamPlannerCardProps> = ({
           {/* Left Illuminated Mushaf-on-Rehal Visual Frame */}
           <div className="w-[104px] sm:w-[126px] rounded-[18px] overflow-hidden shrink-0 relative bg-[#0B2D1E] border border-[#DFB958]/45 shadow-xs">
             <img
-              src="/assets/illustrations/tile_kids_quran.webp"
+              src="assets/illustrations/tile_kids_quran.webp"
               alt="Holy Quran on carved wooden Rehal"
               loading="eager"
               decoding="async"

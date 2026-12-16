@@ -507,7 +507,7 @@ test('Phase 23 Flagship Upgrade 3: Top 15 Custom Illustrated Kids Stories & Expa
     assert.ok(story, `Expected story ${id} in KIDS_STORIES`);
     const resolvedSrc = getStoryCoverArtwork(story!);
     assert.ok(
-      resolvedSrc.includes('/assets/illustrations/story_') && resolvedSrc.endsWith('.webp'),
+      resolvedSrc.includes('assets/illustrations/story_') && resolvedSrc.endsWith('.webp'),
       `Story ${id} must resolve to its custom compressed WebP illustration asset`
     );
   }

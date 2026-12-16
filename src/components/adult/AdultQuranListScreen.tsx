@@ -194,7 +194,7 @@ export const AdultQuranListScreen: React.FC<AdultQuranListScreenProps> = ({
       <div className="relative overflow-hidden bg-gradient-to-b from-[#072B1B] via-[#0D3F26] to-[#0A321F] text-white rounded-b-[28px] shadow-[0_8px_24px_rgba(7,32,20,0.22)] border-b border-[#DFB958]/25">
         {/* Subtle Mosque Silhouette Backdrop */}
         <img
-          src="/assets/illustrations/adult_mosque_banner.webp"
+          src="assets/illustrations/adult_mosque_banner.webp"
           alt=""
           aria-hidden="true"
           loading="eager"
@@ -700,7 +700,7 @@ export const AdultQuranListScreen: React.FC<AdultQuranListScreenProps> = ({
                 className="flex items-center gap-2.5 min-w-0 flex-1 text-left group"
               >
                 <img
-                  src="/assets/illustrations/adult_mosque_banner.webp"
+                  src="assets/illustrations/adult_mosque_banner.webp"
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"

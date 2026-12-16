@@ -118,15 +118,15 @@ interface LivingMascotProps {
 
 const CHARACTER_ASSETS: Record<LivingMascotCharacter, { src: string; gradient: string }> = {
   Mizo: {
-    src: '/assets/illustrations/avatar_mizo_3d.webp',
+    src: 'assets/illustrations/avatar_mizo_3d.webp',
     gradient: 'from-amber-200 via-amber-400 to-emerald-900',
   },
   Ayaan: {
-    src: '/assets/illustrations/avatar_ayaan_3d.webp',
+    src: 'assets/illustrations/avatar_ayaan_3d.webp',
     gradient: 'from-amber-200 via-emerald-600 to-emerald-950',
   },
   Ayla: {
-    src: '/assets/illustrations/avatar_ayla_3d.webp',
+    src: 'assets/illustrations/avatar_ayla_3d.webp',
     gradient: 'from-amber-100 via-rose-400 to-emerald-900',
   },
 };

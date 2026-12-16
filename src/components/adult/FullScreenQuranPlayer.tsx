@@ -309,7 +309,7 @@ export const FullScreenQuranPlayer: React.FC<FullScreenQuranPlayerProps> = ({
     >
       {/* Atmospheric Mosque Dawn Backdrop with High-Contrast Emerald Scrim */}
       <img
-        src="/assets/illustrations/adult_mosque_banner.webp"
+        src="assets/illustrations/adult_mosque_banner.webp"
         alt=""
         aria-hidden="true"
         referrerPolicy="no-referrer"
@@ -363,7 +363,7 @@ export const FullScreenQuranPlayer: React.FC<FullScreenQuranPlayerProps> = ({
           <div className="text-center space-y-1.5">
             <div className="relative mx-auto w-28 h-28 sm:w-32 sm:h-32 rounded-[28px] overflow-hidden border border-[#DFB958]/55 shadow-[0_14px_34px_rgba(0,0,0,0.42)] bg-[#0A321F]">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 referrerPolicy="no-referrer"

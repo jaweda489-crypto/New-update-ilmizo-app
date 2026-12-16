@@ -1929,7 +1929,7 @@ export const AdultQiblaScreen: React.FC = () => {
         >
           <div className="relative overflow-hidden rounded-[20px] bg-[#0B2E1E] border border-[#C6DFB8]/50 dark:border-emerald-800/60 h-[268px] sm:h-[300px]">
             <img
-              src="/assets/illustrations/adult_qibla_compass.webp"
+              src="assets/illustrations/adult_qibla_compass.webp"
               alt="3D Kaaba Qibla Compass"
               loading="lazy"
               decoding="async"
@@ -2531,7 +2531,7 @@ export const AdultCalendarScreen: React.FC = () => {
         <div className="rounded-[24px] bg-[var(--bg-surface)] p-3.5 border border-[#E5E5D8] dark:border-[var(--border-subtle)] shadow-[0_6px_22px_rgba(18,52,32,0.08)] dark:shadow-none space-y-3">
           <div className="relative h-28 sm:h-32 w-full rounded-[18px] overflow-hidden border border-[#D8E5CF] dark:border-emerald-900/60">
             <img
-              src="/assets/illustrations/adult_calendar_mosque.webp"
+              src="assets/illustrations/adult_calendar_mosque.webp"
               alt="Hijri Mosque"
               loading="lazy"
               decoding="async"

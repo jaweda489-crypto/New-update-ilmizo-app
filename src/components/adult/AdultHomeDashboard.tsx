@@ -620,7 +620,7 @@ export const AdultHomeDashboard: React.FC<AdultHomeDashboardProps> = ({
       <div className="relative overflow-hidden bg-[#082B1D] text-white">
         {/* Vibrant Golden Sunrise Mosque Artwork — clearly visible like reference */}
         <img
-          src="/assets/illustrations/adult_mosque_banner.webp"
+          src="assets/illustrations/adult_mosque_banner.webp"
           alt=""
           aria-hidden="true"
           loading="eager"
@@ -696,7 +696,7 @@ export const AdultHomeDashboard: React.FC<AdultHomeDashboardProps> = ({
                   className="min-h-[44px] pl-1.5 pr-2.5 rounded-full bg-gradient-to-b from-[#FEF9E7] via-[#FDE68A] to-[#F3CA67] border-[1.5px] border-[#DFB958] text-[#14281D] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.28)] hover:brightness-105 active:scale-95 transition whitespace-nowrap shrink-0"
                 >
                   <img
-                    src="/assets/illustrations/avatar_ayaan_3d.webp"
+                    src="assets/illustrations/avatar_ayaan_3d.webp"
                     alt=""
                     aria-hidden="true"
                     referrerPolicy="no-referrer"
@@ -940,7 +940,7 @@ export const AdultHomeDashboard: React.FC<AdultHomeDashboardProps> = ({
               {/* Left Carved Rehal & Illuminated Mushaf Artwork with Curved Edge */}
               <div className="relative w-[108px] sm:w-[148px] shrink-0 overflow-hidden bg-[#0A2B1D] rounded-br-[22px]">
                 <img
-                  src="/assets/illustrations/tile_kids_quran.webp"
+                  src="assets/illustrations/tile_kids_quran.webp"
                   alt="Holy Quran on wooden Rehal"
                   loading="eager"
                   decoding="async"

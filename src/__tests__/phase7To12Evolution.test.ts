@@ -375,7 +375,7 @@ test('Phase 13.1 — Color-Coded Tajweed & Word-by-Word Translation Tooltip Engi
 test('Phase 13.2 — Real Human Audio for All 43+ Duas & 28 Noorani Qaida Arabic Letters', () => {
   assert.equal(NOORANI_QAIDA_28_LETTERS.length, 28);
   for (const letter of NOORANI_QAIDA_28_LETTERS) {
-    assert.ok(letter.letterAudioMp3Url.startsWith('/assets/audio/qaida/') && letter.letterAudioMp3Url.endsWith('.mp3'));
+    assert.ok(letter.letterAudioMp3Url.startsWith('assets/audio/qaida/') && letter.letterAudioMp3Url.endsWith('.mp3'));
     assert.ok(letter.humanAudioMp3Url.startsWith('https://cdn.islamic.network/quran/audio/128/ar.alafasy/'));
     assert.ok(letter.makhrajTip.en.length > 5);
     assert.ok(letter.makhrajTip.hinglish && letter.makhrajTip.hinglish.length > 5);

@@ -1200,15 +1200,15 @@ export const KidsWorldView: React.FC = () => {
 
         const avatarSrc =
           activeChild.avatar === 'Ayla'
-            ? '/assets/illustrations/avatar_ayla_3d.webp'
+            ? 'assets/illustrations/avatar_ayla_3d.webp'
             : activeChild.avatar === 'Mizo'
-            ? '/assets/illustrations/avatar_mizo_3d.webp'
-            : '/assets/illustrations/avatar_ayaan_3d.webp';
+            ? 'assets/illustrations/avatar_mizo_3d.webp'
+            : 'assets/illustrations/avatar_ayaan_3d.webp';
 
         const heroBannerSrc =
           activeChild.avatar === 'Ayla'
-            ? '/assets/illustrations/kids_ref_hero_ayla.webp'
-            : '/assets/illustrations/kids_ref_hero_ayaan.webp';
+            ? 'assets/illustrations/kids_ref_hero_ayla.webp'
+            : 'assets/illustrations/kids_ref_hero_ayaan.webp';
 
         const quickTiles = [
           {
@@ -1217,7 +1217,7 @@ export const KidsWorldView: React.FC = () => {
             line1: 'Quran',
             line2: 'For Kids',
             route: 'quran_learning' as const,
-            img: '/assets/illustrations/kids_ref_icon_quran.webp',
+            img: 'assets/illustrations/kids_ref_icon_quran.webp',
           },
           {
             id: 'stories',
@@ -1225,7 +1225,7 @@ export const KidsWorldView: React.FC = () => {
             line1: 'Islamic',
             line2: 'Stories',
             route: 'stories' as const,
-            img: '/assets/illustrations/kids_ref_icon_stories.webp',
+            img: 'assets/illustrations/kids_ref_icon_stories.webp',
           },
           {
             id: 'kids_duas',
@@ -1233,7 +1233,7 @@ export const KidsWorldView: React.FC = () => {
             line1: 'Duas &',
             line2: 'Adhkar',
             route: 'duas_learning' as const,
-            img: '/assets/illustrations/kids_ref_icon_duas.webp',
+            img: 'assets/illustrations/kids_ref_icon_duas.webp',
           },
           {
             id: 'fun_games',
@@ -1241,7 +1241,7 @@ export const KidsWorldView: React.FC = () => {
             line1: 'Fun',
             line2: 'Games',
             route: 'daily_quiz' as const,
-            img: '/assets/illustrations/kids_ref_icon_games.webp',
+            img: 'assets/illustrations/kids_ref_icon_games.webp',
           },
         ];
 
@@ -1496,7 +1496,7 @@ export const KidsWorldView: React.FC = () => {
                   {/* Right: Dedicated Mosque Artwork Area (Never Overlaps Text!) */}
                   <div className="hidden min-[375px]:block w-[74px] sm:w-[96px] h-[84px] sm:h-[96px] shrink-0 rounded-2xl overflow-hidden self-end">
                     <img
-                      src="/assets/illustrations/kids_ref_mosque.webp"
+                      src="assets/illustrations/kids_ref_mosque.webp"
                       alt=""
                       aria-hidden="true"
                       loading="lazy"
@@ -1618,7 +1618,7 @@ export const KidsWorldView: React.FC = () => {
                     id: 'arabic_play',
                     title: 'Arabic Play',
                     subtitle: `${arabicStats.todayCompletedCount}/${arabicStats.todayTarget} today · 3D Path`,
-                    img: '/assets/arabic-3d-objects/obj_book.webp',
+                    img: 'assets/arabic-3d-objects/obj_book.webp',
                     accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#EDF9EE] dark:from-[#102E21] dark:to-[#0A2218]',
                     border: 'border-[#CFE7D2] dark:border-emerald-700/60',
                     onClick: () => {
@@ -1630,7 +1630,7 @@ export const KidsWorldView: React.FC = () => {
                     id: 'quran_qaida',
                     title: 'Quran & Qaida',
                     subtitle: 'Surahs & letters',
-                    img: '/assets/arabic-3d-objects/obj_quran.webp',
+                    img: 'assets/arabic-3d-objects/obj_quran.webp',
                     accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#FEF7E2] dark:from-[#142D21] dark:to-[#0C2118]',
                     border: 'border-[#EFE2BC] dark:border-amber-600/40',
                     onClick: () => setKidsRoute('quran_learning'),
@@ -1639,7 +1639,7 @@ export const KidsWorldView: React.FC = () => {
                     id: 'stories',
                     title: 'Stories',
                     subtitle: 'Prophet & Akhlaq tales',
-                    img: '/assets/arabic-3d-objects/obj_masjid.webp',
+                    img: 'assets/arabic-3d-objects/obj_masjid.webp',
                     accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#EFF7FF] dark:from-[#0F2A36] dark:to-[#0A1E28]',
                     border: 'border-[#CEE3F7] dark:border-sky-700/50',
                     onClick: () => setKidsRoute('stories'),
@@ -1648,7 +1648,7 @@ export const KidsWorldView: React.FC = () => {
                     id: 'my_stickers',
                     title: 'My Stickers',
                     subtitle: `${arabicStats.masteredCount} 3D stickers unlocked`,
-                    img: '/assets/arabic-3d-objects/obj_lantern.webp',
+                    img: 'assets/arabic-3d-objects/obj_lantern.webp',
                     accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#FFF4D6] dark:from-[#2F240E] dark:to-[#211809]',
                     border: 'border-[#EED597] dark:border-amber-500/45',
                     onClick: () => {
@@ -1707,7 +1707,7 @@ export const KidsWorldView: React.FC = () => {
                         className="w-full relative overflow-hidden rounded-[24px] border-2 border-[#D4AF37]/75 bg-[#0F3D24] text-white text-left shadow-[0_10px_24px_rgba(12,52,30,0.16)] active:scale-[0.985] transition group"
                       >
                         <img
-                          src="/assets/asma3d/asma_kids_mercy_dua.webp"
+                          src="assets/asma3d/asma_kids_mercy_dua.webp"
                           alt="99 Names of Allah 3D Collector Cards"
                           loading="lazy"
                           decoding="async"
@@ -1962,7 +1962,7 @@ export const KidsWorldView: React.FC = () => {
                   className="w-full relative overflow-hidden rounded-[24px] border border-[#E5C97B] dark:border-amber-500/45 shadow-[0_10px_24px_rgba(12,52,30,0.16)] bg-[#0E3B25] text-white text-left active:scale-[0.985] transition group"
                 >
                   <img
-                    src="/assets/asma3d/asma_kids_mercy_dua.webp"
+                    src="assets/asma3d/asma_kids_mercy_dua.webp"
                     alt="99 Names of Allah 3D Collector Cards"
                     loading="lazy"
                     decoding="async"
@@ -2004,7 +2004,7 @@ export const KidsWorldView: React.FC = () => {
                 <div className="rounded-[22px] bg-gradient-to-r from-[#FFF7DA] via-[#FCE5A2] to-[#F7CE6D] dark:from-[#3B2B0E] dark:via-[#4A3611] dark:to-[#3E2C0D] border border-[#E7C261] dark:border-amber-500/45 shadow-[0_6px_18px_rgba(180,120,10,0.14)] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center gap-2.5 sm:gap-3.5">
                   <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 rounded-2xl overflow-hidden flex items-center justify-center">
                     <img
-                      src="/assets/illustrations/kids_ref_gift.webp"
+                      src="assets/illustrations/kids_ref_gift.webp"
                       alt="Kids Rewards Gift"
                       loading="lazy"
                       decoding="async"
@@ -2162,7 +2162,7 @@ export const KidsWorldView: React.FC = () => {
                   >
                     <div className="w-[62px] min-[390px]:w-[70px] sm:w-[86px] shrink-0 overflow-hidden self-end">
                       <img
-                        src="/assets/illustrations/kids_ref_mosque.webp"
+                        src="assets/illustrations/kids_ref_mosque.webp"
                         alt=""
                         aria-hidden="true"
                         loading="lazy"
@@ -2201,7 +2201,7 @@ export const KidsWorldView: React.FC = () => {
                   >
                     <div className="w-[64px] min-[390px]:w-[74px] sm:w-[88px] shrink-0 overflow-hidden self-end">
                       <img
-                        src="/assets/illustrations/kids_ref_parent_hub.webp"
+                        src="assets/illustrations/kids_ref_parent_hub.webp"
                         alt=""
                         aria-hidden="true"
                         loading="lazy"
@@ -2257,7 +2257,7 @@ export const KidsWorldView: React.FC = () => {
               {/* 3D Illustration of Ayaan with Open Glowing Quran */}
               <div className="relative h-44 w-full">
                 <img
-                  src="/assets/illustrations/kids_quest_ayaan.webp"
+                  src="assets/illustrations/kids_quest_ayaan.webp"
                   alt="Ayaan Today's Quest"
                   loading="lazy"
                   decoding="async"
@@ -2391,7 +2391,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 3: Kids Quran & Qaida Storybook Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
@@ -2700,7 +2700,7 @@ export const KidsWorldView: React.FC = () => {
                     title="Tap Ayaan for encouragement!"
                   >
                     <img
-                      src="/assets/illustrations/avatar_ayaan_3d.webp"
+                      src="assets/illustrations/avatar_ayaan_3d.webp"
                       alt="Ayaan"
                       loading="lazy"
                       decoding="async"
@@ -3108,7 +3108,7 @@ export const KidsWorldView: React.FC = () => {
                   title="Tap Ayaan!"
                 >
                   <img
-                    src="/assets/illustrations/avatar_ayaan_3d.webp"
+                    src="assets/illustrations/avatar_ayaan_3d.webp"
                     alt="Ayaan"
                     loading="lazy"
                     decoding="async"
@@ -3200,7 +3200,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 5: Kids Duas & Adhkar Storybook Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-3.5">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
@@ -3214,7 +3214,7 @@ export const KidsWorldView: React.FC = () => {
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
                       <img
-                        src="/assets/illustrations/kids_ref_icon_duas.webp"
+                        src="assets/illustrations/kids_ref_icon_duas.webp"
                         alt=""
                         aria-hidden="true"
                         className="w-full h-full object-contain"
@@ -3284,7 +3284,7 @@ export const KidsWorldView: React.FC = () => {
               {/* Full 3D Illustration of Ayla at Meal Table from Reference */}
               <div className="rounded-3xl overflow-hidden border border-amber-200 dark:border-amber-700/40 shadow-sm h-40 relative">
                 <img
-                  src="/assets/illustrations/kids_dua_ayla.webp"
+                  src="assets/illustrations/kids_dua_ayla.webp"
                   alt="Ayla Dua Before Eating"
                   loading="lazy"
                   decoding="async"
@@ -3555,7 +3555,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 6: Salah for Kids Storybook Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
@@ -3569,7 +3569,7 @@ export const KidsWorldView: React.FC = () => {
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-9 h-9 rounded-2xl bg-[#EFF7FF] p-0.5 shadow-xs shrink-0 overflow-hidden">
                       <img
-                        src="/assets/illustrations/kids_ref_mosque.webp"
+                        src="assets/illustrations/kids_ref_mosque.webp"
                         alt=""
                         aria-hidden="true"
                         className="w-full h-full object-cover rounded-xl"
@@ -4120,7 +4120,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 7: Kids Islamic Stories Storybook Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-3.5">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
@@ -4137,7 +4137,7 @@ export const KidsWorldView: React.FC = () => {
                   <div className="flex items-center gap-2 min-w-0 max-w-[58%]">
                     <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
                       <img
-                        src="/assets/illustrations/kids_ref_icon_stories.webp"
+                        src="assets/illustrations/kids_ref_icon_stories.webp"
                         alt=""
                         aria-hidden="true"
                         className="w-full h-full object-contain"
@@ -5247,7 +5247,7 @@ export const KidsWorldView: React.FC = () => {
           <div className="bg-[#0B2838] min-h-[700px] text-white relative overflow-hidden">
             {/* Screen 8: Full-bleed 3D Floating Islands Adventure Map matching Reference */}
             <img
-              src="/assets/illustrations/kids_adventure_map.webp"
+              src="assets/illustrations/kids_adventure_map.webp"
               alt="Ilmizo Adventure World"
               loading="lazy"
               decoding="async"
@@ -5435,7 +5435,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 9: Kids Fun Games & Daily Quiz Storybook Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-4">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
@@ -5449,7 +5449,7 @@ export const KidsWorldView: React.FC = () => {
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
                       <img
-                        src="/assets/illustrations/kids_ref_icon_games.webp"
+                        src="assets/illustrations/kids_ref_icon_games.webp"
                         alt=""
                         aria-hidden="true"
                         className="w-full h-full object-contain"
@@ -5598,7 +5598,7 @@ export const KidsWorldView: React.FC = () => {
               </div>
               <div className="h-56 w-full">
                 <img
-                  src="/assets/illustrations/kids_good_deed.webp"
+                  src="assets/illustrations/kids_good_deed.webp"
                   alt="Ayaan Watering Plant"
                   loading="lazy"
                   decoding="async"
@@ -5684,7 +5684,7 @@ export const KidsWorldView: React.FC = () => {
               </div>
               <div className="h-56 w-full">
                 <img
-                  src="/assets/illustrations/kids_family_challenge.webp"
+                  src="assets/illustrations/kids_family_challenge.webp"
                   alt="Family Challenge"
                   loading="lazy"
                   decoding="async"
@@ -5822,7 +5822,7 @@ export const KidsWorldView: React.FC = () => {
               </div>
               <div className="h-56 w-full relative">
                 <img
-                  src="/assets/illustrations/kids_mission_complete.webp"
+                  src="assets/illustrations/kids_mission_complete.webp"
                   alt="Mission Complete"
                   loading="lazy"
                   decoding="async"
@@ -5910,7 +5910,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 13: My Progress (Kids) — Unified Emerald-Gold Storybook Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-4">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
@@ -6090,7 +6090,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 14: Let's Practice! — Unified Emerald-Gold Storybook Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-3">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
@@ -6136,7 +6136,7 @@ export const KidsWorldView: React.FC = () => {
                 title="Tap Ayla for encouragement!"
               >
                 <img
-                  src="/assets/illustrations/kids_needs_practice_ayla.webp"
+                  src="assets/illustrations/kids_needs_practice_ayla.webp"
                   alt="Ayla Let's Practice"
                   loading="lazy"
                   decoding="async"
@@ -6234,7 +6234,7 @@ export const KidsWorldView: React.FC = () => {
             {/* Screen 15: My Badges — Unified Emerald-Gold Trophy Case Header */}
             <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md">
               <img
-                src="/assets/illustrations/adult_mosque_banner.webp"
+                src="assets/illustrations/adult_mosque_banner.webp"
                 alt=""
                 aria-hidden="true"
                 loading="lazy"

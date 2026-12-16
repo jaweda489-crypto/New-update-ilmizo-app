@@ -300,12 +300,12 @@ export const CharacterAvatar: React.FC<{
 
   const imgSrc =
     character === 'Ayaan'
-      ? '/assets/illustrations/avatar_ayaan_3d.webp'
+      ? 'assets/illustrations/avatar_ayaan_3d.webp'
       : character === 'Ayla'
-      ? '/assets/illustrations/avatar_ayla_3d.webp'
+      ? 'assets/illustrations/avatar_ayla_3d.webp'
       : character === 'Mizo'
-      ? '/assets/illustrations/avatar_mizo_3d.webp'
-      : '/assets/illustrations/avatar_aqib_3d.webp';
+      ? 'assets/illustrations/avatar_mizo_3d.webp'
+      : 'assets/illustrations/avatar_aqib_3d.webp';
 
   return (
     <div className="relative inline-flex items-center justify-center shrink-0 select-none">

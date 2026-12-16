@@ -602,13 +602,13 @@ export const LearnHubOverview: React.FC<LearnHubOverviewProps> = ({
             }}
           >
             <img
-              src="/assets/illustrations/adult_mosque_banner.webp"
+              src="assets/illustrations/adult_mosque_banner.webp"
               alt=""
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover object-center opacity-15"
             />
             <img
-              src="/assets/illustrations/tile_kids_quran.webp"
+              src="assets/illustrations/tile_kids_quran.webp"
               alt=""
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover object-[62%_45%] scale-[1.06] brightness-105"

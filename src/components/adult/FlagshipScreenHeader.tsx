@@ -17,7 +17,7 @@ export const FlagshipHeaderBackdrop: React.FC<FlagshipHeaderBackdropProps> = ({
   return (
     <>
       <img
-        src="/assets/illustrations/adult_mosque_banner.webp"
+        src="assets/illustrations/adult_mosque_banner.webp"
         alt=""
         aria-hidden="true"
         loading="eager"

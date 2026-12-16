@@ -1595,7 +1595,7 @@ export const NOORANI_QAIDA_28_LETTERS: QaidaLetterItem[] = RAW_NOORANI_QAIDA_28_
   const slug = QAIDA_ISOLATED_LETTER_AUDIO_SLUG[item.id] || 'alif';
   return {
     ...item,
-    letterAudioMp3Url: `/assets/audio/qaida/${slug}.mp3`,
+    letterAudioMp3Url: `assets/audio/qaida/${slug}.mp3`,
   };
 });
 

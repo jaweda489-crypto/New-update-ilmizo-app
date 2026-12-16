@@ -247,7 +247,7 @@ test('Phase 20.4: All 25 bundled story WebP illustrations exist on disk and all 
   const publicDir = path.resolve(process.cwd(), 'public');
 
   for (const relPath of BUNDLED_STORY_WEBP_ASSETS) {
-    assert.ok(relPath.startsWith('/assets/illustrations/'), `Unexpected asset path: ${relPath}`);
+    assert.ok(relPath.startsWith('assets/illustrations/'), `Unexpected asset path: ${relPath}`);
     assert.ok(relPath.endsWith('.webp'), `Asset must be WebP: ${relPath}`);
     const absPath = path.join(publicDir, relPath.replace(/^\//, ''));
     assert.ok(fs.existsSync(absPath), `Missing bundled WebP on disk: ${absPath}`);

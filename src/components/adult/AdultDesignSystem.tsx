@@ -639,7 +639,7 @@ export const AdultHomeHeroSection: React.FC<{
     <div className="relative overflow-hidden rounded-b-[30px] bg-[#0B2B1D] text-white shadow-lg">
       {/* Golden Mosque Courtyard Artwork — Positioned to showcase the dome & courtyard arches on the right */}
       <img
-        src="/assets/illustrations/adult_home_hero.webp"
+        src="assets/illustrations/adult_home_hero.webp"
         alt="Golden Mosque Courtyard at Sunrise"
         decoding="async"
         className="absolute inset-0 w-full h-[380px] object-cover object-center brightness-105 contrast-105"
@@ -681,7 +681,7 @@ export const AdultHomeHeroSection: React.FC<{
               <Sparkles className="w-3 h-3 text-amber-300" />
               <span>Kids World</span>
               <img
-                src="/assets/illustrations/kids_hero_duo.webp"
+                src="assets/illustrations/kids_hero_duo.webp"
                 alt="Ayaan and Ayla"
                 loading="lazy"
                 decoding="async"
@@ -1178,7 +1178,7 @@ export const ExploreDeenSection: React.FC<{
             className="rounded-2xl bg-gradient-to-b from-[#FEF3C7] to-[#FDE68A] dark:from-amber-500/25 dark:to-amber-600/20 border border-amber-400/80 dark:border-amber-400/40 px-1.5 py-2.5 transition flex flex-col items-center text-center group shadow-2xs"
           >
             <img
-              src="/assets/illustrations/kids_hero_duo.webp"
+              src="assets/illustrations/kids_hero_duo.webp"
               alt="Kids World - Ayaan & Ayla"
               loading="lazy"
               decoding="async"
