@@ -11,6 +11,7 @@ export type AdultRoute =
   | 'names99'
   | 'seerah'
   | 'lessons'
+  | 'books'
   | 'quizzes'
   | 'progress'
   | 'qibla'
@@ -22,6 +23,8 @@ export type AdultRoute =
 
 export type KidsRoute =
   | 'kids_home'
+  | 'arabic_learn'
+  | 'names99_kids'
   | 'todays_quest'
   | 'quran_learning'
   | 'recitation_practice'

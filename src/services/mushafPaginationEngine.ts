@@ -11,7 +11,7 @@ export interface MushafPageGroup {
 
 export interface QuranReaderPreferences {
   viewMode: QuranReaderViewMode;
-  mushafParchmentTheme: 'ivory' | 'sepia' | 'night';
+  mushafParchmentTheme: 'ivory' | 'sepia' | 'night' | 'oled';
   quranScriptStyle?: 'uthmani' | 'indopak';
   lastPageBySurah: Record<number, number>;
   bookmarkedPages: Array<{
@@ -69,6 +69,7 @@ export function loadQuranReaderPreferences(): QuranReaderPreferences {
       mushafParchmentTheme:
         parsed.mushafParchmentTheme === 'sepia' ||
         parsed.mushafParchmentTheme === 'night' ||
+        parsed.mushafParchmentTheme === 'oled' ||
         parsed.mushafParchmentTheme === 'ivory'
           ? parsed.mushafParchmentTheme
           : 'ivory',

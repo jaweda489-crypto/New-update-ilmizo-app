@@ -8,6 +8,8 @@ export interface LanguageOption {
   alquranEdition: string;
 }
 
+export const LANGUAGE_STORAGE_KEY = 'ilmizo_language_v1';
+
 export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English', dir: 'ltr', alquranEdition: 'en.sahih' },
   { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', dir: 'ltr', alquranEdition: 'hi.hindi' },
@@ -21,6 +23,32 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'fr', label: 'French', nativeLabel: 'Français', dir: 'ltr', alquranEdition: 'fr.hamidullah' },
   { code: 'es', label: 'Spanish', nativeLabel: 'Español', dir: 'ltr', alquranEdition: 'es.cortes' },
 ];
+
+export function isValidLanguageCode(value: unknown): value is LanguageCode {
+  return (
+    typeof value === 'string' &&
+    SUPPORTED_LANGUAGES.some((lang) => lang.code === value)
+  );
+}
+
+export function readPersistedLanguage(): LanguageCode | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return isValidLanguageCode(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function persistLanguage(code: LanguageCode): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, code);
+  } catch {
+    // Ignore storage quota or restricted-mode errors safely
+  }
+}
 
 export type TranslationKey =
   // Global & Navigation
@@ -1036,7 +1064,9 @@ class TranslationHelperService {
   private listeners: Set<LanguageChangeListener> = new Set();
 
   constructor() {
-    this.syncDocumentDirection('en');
+    const persisted = readPersistedLanguage();
+    this.currentLanguage = persisted || 'en';
+    this.syncDocumentDirection(this.currentLanguage);
   }
 
   /**
@@ -1064,12 +1094,15 @@ class TranslationHelperService {
   }
 
   /**
-   * Dynamically switches the active language, updates document attributes (lang & dir),
-   * and notifies all subscribed UI components.
+   * Dynamically switches the active language, persists it to localStorage (`ilmizo_language_v1`),
+   * updates document attributes (lang & dir), and notifies all subscribed UI components.
    */
-  public setLanguage(code: LanguageCode): LanguageOption {
+  public setLanguage(code: LanguageCode, options?: { persist?: boolean }): LanguageOption {
     const validMeta = this.getLanguageMetadata(code);
     this.currentLanguage = validMeta.code;
+    if (options?.persist !== false) {
+      persistLanguage(validMeta.code);
+    }
     this.syncDocumentDirection(validMeta.code);
     this.listeners.forEach((listener) => listener(validMeta.code, validMeta));
     return validMeta;

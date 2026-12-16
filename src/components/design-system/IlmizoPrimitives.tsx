@@ -149,15 +149,15 @@ export const SettingsGroup: React.FC<{
   children: React.ReactNode;
 }> = ({ title, subtitle, children }) => (
   <section className="space-y-2">
-    <div className="px-1">
-      <h2 className="text-xs font-extrabold tracking-wide text-[var(--text-secondary)]">
+    <div className="px-1 flex items-baseline justify-between gap-2">
+      <h2 className="text-xs font-extrabold tracking-wide text-[#14532D] dark:text-[#FDE68A]">
         {title}
       </h2>
       {subtitle && (
-        <p className="text-xs text-[var(--text-muted)] mt-0.5">{subtitle}</p>
+        <p className="text-xs text-[var(--text-muted)]">{subtitle}</p>
       )}
     </div>
-    <div className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--divider)] overflow-hidden shadow-2xs">
+    <div className="rounded-[22px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] divide-y divide-[var(--divider)] overflow-hidden shadow-[0_3px_12px_rgba(20,55,35,0.04)] dark:shadow-none">
       {children}
     </div>
   </section>
@@ -177,10 +177,10 @@ export const SettingsRow: React.FC<{
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {icon && (
           <div
-            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${
               danger
-                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
-                : 'bg-[var(--bg-elevated)] text-[#14532D] dark:text-amber-300'
+                ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/70 dark:border-rose-900 text-rose-600 dark:text-rose-400'
+                : 'bg-[#EDF5E4] dark:bg-emerald-900/50 border-[#D7E6C7] dark:border-emerald-700/40 text-[#14532D] dark:text-[#FDE68A]'
             }`}
           >
             {icon}
@@ -188,7 +188,7 @@ export const SettingsRow: React.FC<{
         )}
         <div className="min-w-0 flex-1 text-left">
           <p
-            className={`text-sm font-bold leading-snug truncate ${
+            className={`text-sm font-extrabold leading-snug truncate ${
               danger ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--text-primary)]'
             }`}
           >
@@ -203,13 +203,13 @@ export const SettingsRow: React.FC<{
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {value && (
-          <span className="text-xs font-semibold text-[var(--text-secondary)] max-w-[130px] truncate">
+          <span className="text-xs font-bold text-[#14532D] dark:text-[#FDE68A] max-w-[130px] truncate">
             {value}
           </span>
         )}
         {rightSlot}
         {onClick && !rightSlot && (
-          <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+          <ChevronRight className="w-4 h-4 text-[#14532D]/60 dark:text-emerald-200/60 shrink-0" />
         )}
       </div>
     </>
@@ -223,7 +223,7 @@ export const SettingsRow: React.FC<{
           void triggerSelectionHaptic();
           onClick();
         }}
-        className="w-full min-h-[60px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/70 active:bg-[var(--bg-elevated)] transition text-left"
+        className="w-full min-h-[62px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#FAF6EC]/80 dark:hover:bg-white/[0.04] active:scale-[0.995] transition text-left"
       >
         {inner}
       </button>

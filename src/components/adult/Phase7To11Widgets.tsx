@@ -103,7 +103,14 @@ export const QuranAdvancedAudioPlayerBar: React.FC<{
   activeAyahIdx: number;
   onSelectAyahIdx: (idx: number) => void;
   onTriggerToast: (msg: string) => void;
-}> = ({ surahPayload, activeAyahIdx, onSelectAyahIdx, onTriggerToast }) => {
+  floatingDock?: boolean;
+}> = ({
+  surahPayload,
+  activeAyahIdx,
+  onSelectAyahIdx,
+  onTriggerToast,
+  floatingDock = false,
+}) => {
   const { user, updateUser, setAdultRoute } = useIlmizo();
   const {
     audioState,
@@ -208,129 +215,288 @@ export const QuranAdvancedAudioPlayerBar: React.FC<{
 
   const repeatLabel = repeatOpt === 'infinite' ? '∞ Loop' : `${repeatOpt}x`;
 
+  const activeDisplayAyahNum =
+    isActiveThisSurah && audioState.quranSequence.currentAyah
+      ? audioState.quranSequence.currentAyah
+      : currentAyah?.numberInSurah || 1;
+  const shortReciterLabel = (
+    user.reciterName ||
+    VERIFIED_RECITER_EDITIONS[0]?.label ||
+    'Mishary Rashid Alafasy'
+  )
+    .split(' ')
+    .slice(0, 2)
+    .join(' ');
+  const playbackRateVal = user.playbackRate || 1;
+  const fallbackSurahProgress =
+    ((activeAyahIdx + 1) / Math.max(1, surahPayload.ayahs.length)) * 100;
+
   return (
     <>
-      <div className="rounded-2xl border px-3.5 py-2.5 bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)] shadow-2xs space-y-2">
-        {/* Primary Focused Transport Bar */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void audioManager.previousAyah()}
-              disabled={audioState.status === 'idle'}
-              aria-label="Previous Ayah in Queue"
-              className="w-9 h-9 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] disabled:opacity-35 flex items-center justify-center transition active:scale-95"
-              title="Previous Ayah"
-            >
-              <SkipBack className="w-4 h-4" />
-            </button>
+      {floatingDock ? (
+        <div
+          role="region"
+          aria-label="Quran Audio Player"
+          className="fixed left-3 right-3 lg:left-[20.5rem] lg:right-6 bottom-[calc(74px+env(safe-area-inset-bottom,0px))] z-40 max-w-2xl mx-auto"
+        >
+          <div className="rounded-2xl bg-[#0D2E1E]/95 dark:bg-[#081F15]/95 backdrop-blur-md text-white border border-amber-400/25 shadow-[0_12px_32px_rgba(4,24,15,0.42)] overflow-hidden">
+            {/* Slim Live Recitation / Surah Progress Hairline */}
+            <div className="h-[3px] w-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#22C55E] via-amber-300 to-[#F59E0B] transition-all duration-300"
+                style={{
+                  width: `${Math.max(
+                    3,
+                    isActiveThisSurah ? liveRecitationProgress : fallbackSurahProgress
+                  )}%`,
+                }}
+              />
+            </div>
 
-            {audioState.status === 'playing' ? (
+            {/* Single-Row Zero-Overflow Sticky Transport Dock */}
+            <div className="px-3 py-2 flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => audioManager.pause()}
-                className="px-4 h-10 rounded-full bg-amber-400 text-emerald-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 active:scale-95 transition"
+                onClick={() => setOptionsSheetOpen(true)}
+                className="min-w-0 flex-1 text-left py-0.5 rounded-xl hover:bg-white/5 transition"
+                aria-label="Open Recitation Controls"
               >
-                <Pause className="w-4 h-4 shrink-0" />
-                <span>Pause</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {audioState.status === 'error' ? (
+                    <span className="text-xs font-extrabold text-rose-300 truncate">
+                      {audioState.errorMessage || 'Audio unavailable'}
+                    </span>
+                  ) : (
+                    <>
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          audioState.status === 'playing'
+                            ? 'bg-[#22C55E]'
+                            : audioState.status === 'paused'
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-300/45'
+                        }`}
+                      />
+                      <p className="text-xs font-extrabold text-white truncate tabular-nums">
+                        {audioState.status === 'loading'
+                          ? `Loading ${surahPayload.meta.nameTranslit} · ${activeDisplayAyahNum}`
+                          : `${surahPayload.meta.nameTranslit} · ${activeDisplayAyahNum}/${surahPayload.meta.ayahCount}`}
+                      </p>
+                    </>
+                  )}
+                </div>
+                <p className="text-[11px] text-emerald-200/80 truncate tabular-nums mt-0.5">
+                  {shortReciterLabel} · {playbackRateVal}x ·{' '}
+                  {repeatOpt === 'infinite' ? '∞' : `${repeatOpt}x`}
+                  {audioState.status === 'paused' ? ' · Paused' : ''}
+                </p>
               </button>
-            ) : audioState.status === 'paused' ? (
-              <button
-                type="button"
-                onClick={() => audioManager.resume()}
-                className="px-4 h-10 rounded-full bg-[#22C55E] text-emerald-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 active:scale-95 transition"
-              >
-                <Play className="w-4 h-4 shrink-0" />
-                <span>Resume</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleStartPlayback}
-                className="px-4 h-10 rounded-full bg-[#14532D] text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs hover:bg-emerald-800 whitespace-nowrap shrink-0 active:scale-95 transition"
-              >
-                <Play className="w-4 h-4 shrink-0" />
-                <span>
-                  {selectedMode === 'full_surah'
-                    ? 'Play Surah'
-                    : selectedMode === 'ayah_range'
-                    ? `Play ${rangeStart}–${rangeEnd}`
-                    : 'Play Ayah'}
-                </span>
-              </button>
-            )}
 
-            {audioState.status !== 'idle' && (
-              <button
-                type="button"
-                onClick={() => audioManager.stopAll()}
-                aria-label="Stop Audio Playback"
-                className="w-9 h-9 rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/40 flex items-center justify-center transition active:scale-95"
-                title="Stop Playback"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" />
-              </button>
-            )}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (audioState.status !== 'idle') {
+                      void audioManager.previousAyah();
+                    } else if (activeAyahIdx > 0) {
+                      onSelectAyahIdx(activeAyahIdx - 1);
+                    }
+                  }}
+                  disabled={audioState.status === 'idle' && activeAyahIdx === 0}
+                  aria-label="Previous Ayah"
+                  className="w-8 h-10 rounded-full text-emerald-100 hover:bg-white/10 disabled:opacity-30 flex items-center justify-center transition active:scale-95"
+                  title="Previous Ayah"
+                >
+                  <SkipBack className="w-4 h-4" />
+                </button>
 
-            <button
-              type="button"
-              onClick={() => void audioManager.nextAyah()}
-              disabled={audioState.status === 'idle'}
-              aria-label="Next Ayah in Queue"
-              className="w-9 h-9 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] disabled:opacity-35 flex items-center justify-center transition active:scale-95"
-              title="Next Ayah"
-            >
-              <SkipForward className="w-4 h-4" />
-            </button>
+                {audioState.status === 'playing' ? (
+                  <button
+                    type="button"
+                    onClick={() => audioManager.pause()}
+                    aria-label="Pause Recitation"
+                    className="w-11 h-11 rounded-full bg-amber-400 hover:bg-amber-300 text-[#0B2B1B] flex items-center justify-center shadow-md active:scale-95 transition"
+                    title="Pause"
+                  >
+                    <Pause className="w-5 h-5 fill-current" />
+                  </button>
+                ) : audioState.status === 'paused' ? (
+                  <button
+                    type="button"
+                    onClick={() => audioManager.resume()}
+                    aria-label="Resume Recitation"
+                    className="w-11 h-11 rounded-full bg-[#22C55E] hover:bg-emerald-400 text-[#072616] flex items-center justify-center shadow-md active:scale-95 transition"
+                    title="Resume"
+                  >
+                    <Play className="w-5 h-5 fill-current ml-0.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStartPlayback}
+                    aria-label="Play Recitation"
+                    className="w-11 h-11 rounded-full bg-amber-400 hover:bg-amber-300 text-[#0B2B1B] flex items-center justify-center shadow-md active:scale-95 transition"
+                    title={`Play (${modeSummaryLabel})`}
+                  >
+                    <Play className="w-5 h-5 fill-current ml-0.5" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (audioState.status !== 'idle') {
+                      void audioManager.nextAyah();
+                    } else if (activeAyahIdx < surahPayload.ayahs.length - 1) {
+                      onSelectAyahIdx(activeAyahIdx + 1);
+                    }
+                  }}
+                  disabled={
+                    audioState.status === 'idle' &&
+                    activeAyahIdx >= surahPayload.ayahs.length - 1
+                  }
+                  aria-label="Next Ayah"
+                  className="w-8 h-10 rounded-full text-emerald-100 hover:bg-white/10 disabled:opacity-30 flex items-center justify-center transition active:scale-95"
+                  title="Next Ayah"
+                >
+                  <SkipForward className="w-4 h-4" />
+                </button>
+
+                {audioState.status !== 'idle' && (
+                  <button
+                    type="button"
+                    onClick={() => audioManager.stopAll()}
+                    aria-label="Stop Recitation"
+                    className="w-8 h-10 rounded-full text-rose-300 hover:bg-rose-500/20 flex items-center justify-center transition active:scale-95"
+                    title="Stop Playback"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setOptionsSheetOpen(true)}
+                  aria-label="Audio Playback Options"
+                  className="w-9 h-10 rounded-full bg-white/10 hover:bg-white/20 text-amber-300 flex items-center justify-center transition active:scale-95"
+                  title="Playback Scope, Qari, Speed & Repeat"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           </div>
+        </div>
+      ) : (
+        <div className="rounded-2xl border px-3.5 py-2.5 bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)] shadow-2xs space-y-2">
+          {/* Inline Compact Transport Bar */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => void audioManager.previousAyah()}
+                disabled={audioState.status === 'idle'}
+                aria-label="Previous Ayah in Queue"
+                className="w-9 h-9 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] disabled:opacity-35 flex items-center justify-center transition active:scale-95 shrink-0"
+                title="Previous Ayah"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+              {audioState.status === 'playing' ? (
+                <button
+                  type="button"
+                  onClick={() => audioManager.pause()}
+                  className="px-4 h-10 rounded-full bg-amber-400 text-emerald-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 active:scale-95 transition"
+                >
+                  <Pause className="w-4 h-4 shrink-0" />
+                  <span>Pause</span>
+                </button>
+              ) : audioState.status === 'paused' ? (
+                <button
+                  type="button"
+                  onClick={() => audioManager.resume()}
+                  className="px-4 h-10 rounded-full bg-[#22C55E] text-emerald-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 active:scale-95 transition"
+                >
+                  <Play className="w-4 h-4 shrink-0" />
+                  <span>Resume</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStartPlayback}
+                  className="px-4 h-10 rounded-full bg-[#14532D] text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs hover:bg-emerald-800 whitespace-nowrap shrink-0 active:scale-95 transition"
+                >
+                  <Play className="w-4 h-4 shrink-0" />
+                  <span>
+                    {selectedMode === 'full_surah'
+                      ? 'Play Surah'
+                      : selectedMode === 'ayah_range'
+                      ? `Play ${rangeStart}–${rangeEnd}`
+                      : 'Play Ayah'}
+                  </span>
+                </button>
+              )}
+
+              {audioState.status !== 'idle' && (
+                <button
+                  type="button"
+                  onClick={() => audioManager.stopAll()}
+                  aria-label="Stop Audio Playback"
+                  className="w-9 h-9 rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/40 flex items-center justify-center transition active:scale-95 shrink-0"
+                  title="Stop Playback"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void audioManager.nextAyah()}
+                disabled={audioState.status === 'idle'}
+                aria-label="Next Ayah in Queue"
+                className="w-9 h-9 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] disabled:opacity-35 flex items-center justify-center transition active:scale-95 shrink-0"
+                title="Next Ayah"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setOptionsSheetOpen(true)}
               aria-label="Audio Playback Options"
-              className="min-h-[38px] px-3 py-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[11px] font-bold inline-flex items-center gap-1.5 hover:border-emerald-700/40 transition"
+              className="min-h-[38px] px-3 py-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[11px] font-bold inline-flex items-center gap-1.5 hover:border-emerald-700/40 transition shrink-0"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300" />
               <span>{repeatLabel}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setAdultRoute('quran_journal')}
-              aria-label="Open My Quran Journal"
-              title="My Quran Journal"
-              className="w-9 h-9 rounded-full bg-amber-100/80 dark:bg-amber-400/15 text-amber-950 dark:text-amber-200 border border-amber-300/70 dark:border-amber-500/35 flex items-center justify-center hover:opacity-90 transition"
-            >
-              <BookMarked className="w-4 h-4" />
-            </button>
           </div>
-        </div>
 
-        {/* Subtle Secondary Metadata Line */}
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] pt-0.5">
-          <span className="truncate font-semibold flex items-center gap-1.5">
-            <Volume2 className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300 shrink-0" />
-            <span className="truncate">
-              {user.reciterName || VERIFIED_RECITER_EDITIONS[0]?.label || 'Mishary Rashid Alafasy'}
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] pt-0.5">
+            <span className="truncate font-semibold flex items-center gap-1.5">
+              <Volume2 className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300 shrink-0" />
+              <span className="truncate">
+                {user.reciterName || VERIFIED_RECITER_EDITIONS[0]?.label || 'Mishary Rashid Alafasy'}
+              </span>
             </span>
-          </span>
-          <span className="tabular-nums font-bold shrink-0 text-[#14532D] dark:text-amber-300">
-            {audioState.status !== 'idle'
-              ? `Ayah ${audioState.quranSequence.currentAyah || currentAyah?.numberInSurah} · Rep ${audioState.quranSequence.currentRepetition}/${audioState.quranSequence.repeatOption === 'infinite' ? '∞' : audioState.quranSequence.repeatOption}`
-              : modeSummaryLabel}
-          </span>
-        </div>
-
-        {/* Smooth Live Recitation Progress Track */}
-        {isActiveThisSurah && (
-          <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#14532D] via-[#22C55E] to-[#F59E0B] transition-all duration-300"
-              style={{ width: `${Math.max(4, liveRecitationProgress)}%` }}
-            />
+            <span className="tabular-nums font-bold shrink-0 text-[#14532D] dark:text-amber-300">
+              {audioState.status !== 'idle'
+                ? `Ayah ${activeDisplayAyahNum} · Rep ${audioState.quranSequence.currentRepetition}/${audioState.quranSequence.repeatOption === 'infinite' ? '∞' : audioState.quranSequence.repeatOption}`
+                : modeSummaryLabel}
+            </span>
           </div>
-        )}
-      </div>
+
+          {isActiveThisSurah && (
+            <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#14532D] via-[#22C55E] to-[#F59E0B] transition-all duration-300"
+                style={{ width: `${Math.max(4, liveRecitationProgress)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Audio Options BottomSheet (Mode, Ayah Range, Qari Reciter, Repeat) */}
       <BottomSheet
@@ -449,17 +615,54 @@ export const QuranAdvancedAudioPlayerBar: React.FC<{
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setOptionsSheetOpen(false);
-              handleStartPlayback();
-            }}
-            className="w-full min-h-[48px] rounded-2xl bg-[#14532D] hover:bg-emerald-800 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm transition"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Start Recitation ({modeSummaryLabel})</span>
-          </button>
+          <div className="space-y-1.5">
+            <p className="text-xs font-extrabold text-[var(--text-secondary)]">Playback Speed</p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {([0.75, 1, 1.25, 1.5] as const).map((rate) => (
+                <button
+                  key={rate}
+                  type="button"
+                  onClick={() => {
+                    updateUser({ playbackRate: rate });
+                    onTriggerToast(`Recitation speed set to ${rate}x`);
+                  }}
+                  className={`min-h-[40px] rounded-xl text-xs font-extrabold tabular-nums border transition ${
+                    playbackRateVal === rate
+                      ? 'bg-[#14532D] text-amber-300 border-[#14532D]'
+                      : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  {rate}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOptionsSheetOpen(false);
+                handleStartPlayback();
+              }}
+              className="flex-1 min-h-[48px] rounded-2xl bg-[#14532D] hover:bg-emerald-800 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm transition"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>Play ({modeSummaryLabel})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOptionsSheetOpen(false);
+                setAdultRoute('quran_journal');
+              }}
+              aria-label="Open My Quran Journal"
+              className="min-h-[48px] px-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-extrabold text-xs inline-flex items-center gap-1.5 transition"
+            >
+              <BookMarked className="w-4 h-4 text-[#14532D] dark:text-amber-300" />
+              <span>Journal</span>
+            </button>
+          </div>
         </div>
       </BottomSheet>
     </>
@@ -1407,16 +1610,19 @@ export const InteractiveTajweedAyahView: React.FC<{
   fontScaleClass?: string;
   darkMode?: boolean;
   onPlayAyahAudio?: () => void;
+  compactHeader?: boolean;
 }> = ({
   ayah,
   surahNumber,
   fontScaleClass = 'text-3xl',
   darkMode = false,
   onPlayAyahAudio,
+  compactHeader = false,
 }) => {
   const { user } = useIlmizo();
   const [tajweedColorsEnabled, setTajweedColorsEnabled] = useState<boolean>(true);
   const [showTajweedLegend, setShowTajweedLegend] = useState<boolean>(false);
+  const [displaySheetOpen, setDisplaySheetOpen] = useState<boolean>(false);
   const [selectedWordIdx, setSelectedWordIdx] = useState<number | null>(null);
   const [surahWbwDict, setSurahWbwDict] = useState<SurahWbwDictionary | null>(null);
 
@@ -1484,115 +1690,236 @@ export const InteractiveTajweedAyahView: React.FC<{
   ];
 
   return (
-    <div className="space-y-3">
-      {/* Top Toolbar: Madani/IndoPak Script Switch + Color-Coded Tajweed Toggle + Legend */}
-      <div className="flex flex-col items-center gap-2 px-1">
-        <div className="flex flex-wrap items-center justify-center gap-1.5">
-          <div
-            role="group"
-            aria-label="Quran Script Font"
-            className="inline-flex items-center p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)]"
+    <div className={compactHeader ? 'space-y-2.5' : 'space-y-3'}>
+      {/* Top Toolbar: Compact single-line trigger OR classic expanded pills */}
+      {compactHeader ? (
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <span className="text-[11px] font-semibold text-[var(--text-secondary)] inline-flex items-center gap-1 min-w-0 truncate">
+            <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+            <span className="truncate">
+              {isThisAyahReciting && liveSpokenWord
+                ? `Live ${liveSpokenWord.index + 1}/${wordTokens.length}: ${liveSpokenWord.transliteration} — ${getLocalizedWordMeaning(liveSpokenWord, user.language)}`
+                : 'Tap any word for meaning & Tajweed'}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setDisplaySheetOpen(true)}
+            aria-label="Script and Tajweed Settings"
+            className="min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-extrabold border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] inline-flex items-center gap-1.5 shrink-0 hover:border-[#14532D]/40 transition"
           >
-            {(
-              [
-                { id: 'uthmani', label: 'Madani' },
-                { id: 'indopak', label: 'IndoPak' },
-              ] as const
-            ).map((opt) => (
+            <SlidersHorizontal className="w-3 h-3 text-[#14532D] dark:text-amber-300" />
+            <span>
+              {scriptStyle === 'indopak' ? 'IndoPak' : 'Madani'}
+              {tajweedColorsEnabled ? ' · Tajweed' : ''}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col items-center gap-2 px-1">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Quran Script Font"
+                className="inline-flex items-center p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)]"
+              >
+                {(
+                  [
+                    { id: 'uthmani', label: 'Madani' },
+                    { id: 'indopak', label: 'IndoPak' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={scriptStyle === opt.id}
+                    onClick={() => setScriptStyle(opt.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap transition ${
+                      scriptStyle === opt.id
+                        ? 'bg-[#14532D] text-amber-300 shadow-2xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
               <button
-                key={opt.id}
                 type="button"
-                aria-pressed={scriptStyle === opt.id}
-                onClick={() => setScriptStyle(opt.id)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap transition ${
-                  scriptStyle === opt.id
-                    ? 'bg-[#14532D] text-amber-300 shadow-2xs'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                onClick={() => setTajweedColorsEnabled((v) => !v)}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold border whitespace-nowrap inline-flex items-center gap-1 transition ${
+                  tajweedColorsEnabled
+                    ? 'bg-[#14532D] text-amber-300 border-amber-400/50 shadow-2xs'
+                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                 }`}
               >
-                {opt.label}
+                {tajweedColorsEnabled ? <Check className="w-3 h-3 shrink-0" /> : null}
+                <span>{tajweedColorsEnabled ? 'Tajweed: ON' : 'Tajweed: OFF'}</span>
               </button>
-            ))}
+
+              <button
+                type="button"
+                onClick={() => setShowTajweedLegend((v) => !v)}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold border whitespace-nowrap transition ${
+                  showTajweedLegend
+                    ? 'bg-amber-400 text-emerald-950 border-amber-500'
+                    : 'bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-400/35'
+                }`}
+              >
+                {showTajweedLegend ? 'Hide Guide' : 'Tajweed Guide'}
+              </button>
+            </div>
+
+            <span className="text-[11px] font-semibold text-[var(--text-secondary)] inline-flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+              <span>
+                {isThisAyahReciting && liveSpokenWord
+                  ? `Live Word ${liveSpokenWord.index + 1}/${wordTokens.length}: ${liveSpokenWord.transliteration} — ${getLocalizedWordMeaning(liveSpokenWord, user.language)}`
+                  : 'Tap any Arabic word for meaning & Tajweed rule'}
+              </span>
+            </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setTajweedColorsEnabled((v) => !v)}
-            className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold border whitespace-nowrap inline-flex items-center gap-1 transition ${
-              tajweedColorsEnabled
-                ? 'bg-[#14532D] text-amber-300 border-amber-400/50 shadow-2xs'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-            }`}
-          >
-            {tajweedColorsEnabled ? <Check className="w-3 h-3 shrink-0" /> : null}
-            <span>{tajweedColorsEnabled ? 'Tajweed: ON' : 'Tajweed: OFF'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowTajweedLegend((v) => !v)}
-            className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold border whitespace-nowrap transition ${
-              showTajweedLegend
-                ? 'bg-amber-400 text-emerald-950 border-amber-500'
-                : 'bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-400/35'
-            }`}
-          >
-            {showTajweedLegend ? 'Hide Guide' : 'Tajweed Guide'}
-          </button>
-        </div>
-
-        <span className="text-[11px] font-semibold text-[var(--text-secondary)] inline-flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
-          <span>
-            {isThisAyahReciting && liveSpokenWord
-              ? `Live Word ${liveSpokenWord.index + 1}/${wordTokens.length}: ${liveSpokenWord.transliteration} — ${getLocalizedWordMeaning(liveSpokenWord, user.language)}`
-              : 'Tap any Arabic word for meaning & Tajweed rule'}
-          </span>
-        </span>
-      </div>
-
-      {/* Expandable Tajweed Color Legend */}
-      {showTajweedLegend && (
-        <div
-          className={`rounded-2xl border p-3 text-left space-y-2 ${
-            darkMode
-              ? 'bg-[#092318] border-amber-400/30 text-white'
-              : 'bg-white/95 border-amber-300 text-slate-900'
-          }`}
-        >
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-300">
-            Color-Coded Tajweed Guide
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {legendRules.map((ruleKey) => {
-              const meta = TAJWEED_RULES_META[ruleKey];
-              return (
-                <div
-                  key={meta.id}
-                  className="flex items-start gap-2 rounded-xl p-2 bg-emerald-950/5 dark:bg-black/25"
-                >
-                  <span
-                    className="w-3.5 h-3.5 rounded-full shrink-0 mt-0.5 border border-black/15"
-                    style={{ backgroundColor: meta.colorHex }}
-                  />
-                  <div className="text-[11px] leading-snug">
-                    <p className="font-extrabold">{meta.label}</p>
-                    <p className={darkMode ? 'text-emerald-100/80' : 'text-slate-600'}>
-                      {meta.description[user.language] || meta.description.en}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          {/* Expandable Tajweed Color Legend */}
+          {showTajweedLegend && (
+            <div
+              className={`rounded-2xl border p-3 text-left space-y-2 ${
+                darkMode
+                  ? 'bg-[#092318] border-amber-400/30 text-white'
+                  : 'bg-white/95 border-amber-300 text-slate-900'
+              }`}
+            >
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-300">
+                Color-Coded Tajweed Guide
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {legendRules.map((ruleKey) => {
+                  const meta = TAJWEED_RULES_META[ruleKey];
+                  return (
+                    <div
+                      key={meta.id}
+                      className="flex items-start gap-2 rounded-xl p-2 bg-emerald-950/5 dark:bg-black/25"
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full shrink-0 mt-0.5 border border-black/15"
+                        style={{ backgroundColor: meta.colorHex }}
+                      />
+                      <div className="text-[11px] leading-snug">
+                        <p className="font-extrabold">{meta.label}</p>
+                        <p className={darkMode ? 'text-emerald-100/80' : 'text-slate-600'}>
+                          {meta.description[user.language] || meta.description.en}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </>
       )}
+
+      {/* Compact Display & Tajweed BottomSheet */}
+      <BottomSheet
+        open={displaySheetOpen}
+        onClose={() => setDisplaySheetOpen(false)}
+        title="Script & Tajweed Guide"
+        subtitle="Switch Arabic Mushaf script, toggle Tajweed colors, and inspect pronunciation rules."
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <p className="text-xs font-extrabold text-[var(--text-secondary)]">Quran Script Style</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'uthmani', label: 'Madani (Uthmani)', sub: 'Standard Medina Mushaf' },
+                  { id: 'indopak', label: 'IndoPak (15-Line)', sub: 'South Asian Nastaliq style' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={scriptStyle === opt.id}
+                  onClick={() => setScriptStyle(opt.id)}
+                  className={`min-h-[52px] px-3 py-2 rounded-2xl border text-left transition ${
+                    scriptStyle === opt.id
+                      ? 'bg-[#14532D] text-white border-[#D4AF37]'
+                      : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  <p className="text-xs font-extrabold">{opt.label}</p>
+                  <p
+                    className={`text-[11px] ${
+                      scriptStyle === opt.id ? 'text-emerald-200' : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {opt.sub}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--divider)]">
+            <div>
+              <p className="text-xs font-extrabold text-[var(--text-primary)]">Color-Coded Tajweed</p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Highlight Ghunnah, Qalqalah, Madd & Ikhfa rules
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTajweedColorsEnabled((v) => !v)}
+              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-extrabold border inline-flex items-center gap-1.5 transition ${
+                tajweedColorsEnabled
+                  ? 'bg-[#14532D] text-amber-300 border-[#14532D]'
+                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+              }`}
+            >
+              {tajweedColorsEnabled ? <Check className="w-3.5 h-3.5" /> : null}
+              <span>{tajweedColorsEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-[var(--divider)]">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-300">
+              Color-Coded Tajweed Guide
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {legendRules.map((ruleKey) => {
+                const meta = TAJWEED_RULES_META[ruleKey];
+                return (
+                  <div
+                    key={meta.id}
+                    className="flex items-start gap-2 rounded-xl p-2.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-full shrink-0 mt-0.5 border border-black/15"
+                      style={{ backgroundColor: meta.colorHex }}
+                    />
+                    <div className="text-[11px] leading-snug">
+                      <p className="font-extrabold text-[var(--text-primary)]">{meta.label}</p>
+                      <p className="text-[var(--text-secondary)]">
+                        {meta.description[user.language] || meta.description.en}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </BottomSheet>
 
       {/* Interactive Word-by-Word Verse Display (Madani Uthmani or IndoPak 15-Line + Live Audio Highlight) */}
       <div
         dir="rtl"
         lang="ar"
-        className={`${scriptFontClass} ${fontScaleClass} font-bold tracking-normal text-center flex flex-wrap items-center justify-center gap-x-2 gap-y-2 px-1`}
+        className={`${scriptFontClass} ${fontScaleClass} font-bold tracking-normal text-center flex flex-wrap items-center justify-center ${
+          compactHeader ? 'gap-x-1.5 gap-y-1.5 px-0.5 py-1' : 'gap-x-2 gap-y-2 px-1'
+        }`}
       >
         {wordTokens.map((token) => {
           const isSelected = selectedWordIdx === token.index;

@@ -51,6 +51,7 @@ public class IlmizoExactAdhanReceiver extends BroadcastReceiver {
             }
 
             int alarmId = intent.getIntExtra(EXTRA_ALARM_ID, 4601);
+            String prayerName = intent.getStringExtra(EXTRA_PRAYER_NAME);
             String title = intent.getStringExtra(EXTRA_TITLE);
             String body = intent.getStringExtra(EXTRA_BODY);
             String soundMode = intent.getStringExtra(EXTRA_SOUND_MODE);
@@ -61,6 +62,10 @@ public class IlmizoExactAdhanReceiver extends BroadcastReceiver {
                 title != null ? title : "Time for Salah",
                 body != null ? body : "Hayya 'alas-Salah — Come to prayer.",
                 !"silent_visual".equals(soundMode)
+            );
+            IlmizoSalahBlockerStore.triggerAutoBlockIfEnabled(
+                context,
+                prayerName != null && !prayerName.trim().isEmpty() ? prayerName : "Salah"
             );
             IlmizoPrayerWidgetProvider.updateAllWidgets(context);
             IlmizoPrayerWidgetProvider.updatePersistentCountdownNotification(context);

@@ -85,3 +85,36 @@ export async function triggerWarningHaptic(): Promise<void> {
     // Graceful no-op
   }
 }
+
+/**
+ * Subtle tactile tap when a child selects the right answer in Kids Daily Quiz.
+ */
+export async function triggerQuizCorrectHaptic(): Promise<void> {
+  if (!canRunNativeHaptics()) return;
+  try {
+    await Haptics.impact({ style: ImpactStyle.Light });
+  } catch {
+    try {
+      await Haptics.selectionChanged();
+    } catch {
+      // Graceful no-op when hardware or plugin unavailable
+    }
+  }
+}
+
+/**
+ * Gentle celebratory haptic when a child completes or unlocks an Adventure Map milestone.
+ */
+export async function triggerAdventureMilestoneHaptic(): Promise<void> {
+  if (!canRunNativeHaptics()) return;
+  try {
+    await Haptics.notification({ type: NotificationType.Success });
+  } catch {
+    try {
+      await Haptics.impact({ style: ImpactStyle.Light });
+    } catch {
+      // Graceful no-op when hardware or plugin unavailable
+    }
+  }
+}
+

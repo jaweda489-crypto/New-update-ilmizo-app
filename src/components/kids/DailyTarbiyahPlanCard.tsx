@@ -20,11 +20,13 @@ import { triggerLightHaptic } from '../../services/hapticsService';
 interface DailyTarbiyahPlanCardProps {
   plan: DailyTarbiyahPlan;
   onLaunchStep: (step: DailyTarbiyahStep) => void;
+  onStartGuidedTenMin?: () => void;
 }
 
 export const DailyTarbiyahPlanCard: React.FC<DailyTarbiyahPlanCardProps> = ({
   plan,
   onLaunchStep,
+  onStartGuidedTenMin,
 }) => {
   const [paused, setPaused] = useState<boolean>(plan.isPaused);
   const nextStep = plan.steps.find((s) => !s.completed) || plan.steps[0];
@@ -94,6 +96,30 @@ export const DailyTarbiyahPlanCard: React.FC<DailyTarbiyahPlanCardProps> = ({
 
       {!paused && (
         <>
+          {onStartGuidedTenMin && (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerLightHaptic();
+                onStartGuidedTenMin();
+              }}
+              className="w-full min-h-[52px] py-3 px-4 rounded-2xl bg-gradient-to-r from-[#14532D] via-[#186838] to-[#14532D] hover:brightness-110 text-white text-sm font-extrabold flex items-center justify-between gap-2 shadow-sm border border-amber-300/40 active:scale-[0.99] transition"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-amber-400 text-emerald-950 flex items-center justify-center shrink-0">
+                  <Play className="w-4 h-4 fill-current" />
+                </span>
+                <span className="text-left leading-tight">
+                  <span className="block">Start 10-Min Guided Quest</span>
+                  <span className="block text-[11px] font-semibold text-emerald-100">
+                    Quran · Dua · Mini Quiz · Good Deed (+25 ★)
+                  </span>
+                </span>
+              </span>
+              <ArrowRight className="w-4 h-4 text-amber-300 shrink-0" />
+            </button>
+          )}
+
           <div className="space-y-2">
             {plan.steps.map((step) => (
               <button
@@ -135,7 +161,7 @@ export const DailyTarbiyahPlanCard: React.FC<DailyTarbiyahPlanCardProps> = ({
             ))}
           </div>
 
-          {!plan.isComplete && nextStep && (
+          {!plan.isComplete && nextStep && !onStartGuidedTenMin && (
             <button
               type="button"
               onClick={() => {

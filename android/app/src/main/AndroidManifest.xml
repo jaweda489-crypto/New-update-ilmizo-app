@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="false"
@@ -83,6 +84,29 @@
             android:name=".IlmizoMediaPlaybackService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
+
+        <!-- Native Android OS-Level Salah Focus Shield Overlay Activity -->
+        <activity
+            android:name=".IlmizoSalahBlockOverlayActivity"
+            android:label="@string/salah_blocker_service_label"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <!-- Privacy-First AccessibilityService (Foreground Package Name Only; Never Reads Content) -->
+        <service
+            android:name=".IlmizoSalahBlockerAccessibilityService"
+            android:label="@string/salah_blocker_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ilmizo_salah_blocker_accessibility_config" />
+        </service>
     </application>
 
     <!-- Network & Offline Caching -->
@@ -104,6 +128,13 @@
     <!-- Optional Qibla Compass & City Prayer Timings -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Optional Native OS-Level Salah Focus App Blocker & Auto Do Not Disturb -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Mark mic & GPS optional so tablets/devices without them remain eligible on Google Play -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

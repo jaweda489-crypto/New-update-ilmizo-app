@@ -37,11 +37,16 @@ import {
   markDayAsExcused,
 } from '../data/salahCompleteGuide';
 import {
+  LANGUAGE_STORAGE_KEY,
   LanguageOption,
   TranslationDictionary,
   TranslationKey,
+  isValidLanguageCode,
+  persistLanguage,
+  readPersistedLanguage,
   translationService,
 } from '../data/i18n';
+import { setBookReaderLanguage } from '../services/islamicBooksStorage';
 import {
   ALL_114_SURAHS,
   downloadSurahForOfflineUse,
@@ -161,6 +166,7 @@ interface IlmizoContextValue {
   toggleAutoPlayRecitation: () => void;
   isAudioMuted: boolean;
   toggleAudioMute: () => void;
+  language: LanguageCode;
   setLanguage: (lang: LanguageCode) => void;
   languageMeta: LanguageOption;
   uiLabels: TranslationDictionary;
@@ -843,6 +849,10 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [user, setUser] = useState<UserProfile>(() => {
     const saved = readSavedField<UserProfile>('user', INITIAL_USER);
+    const persistedLanguage = readPersistedLanguage();
+    const initialLanguage: LanguageCode =
+      persistedLanguage ||
+      (isValidLanguageCode(saved?.language) ? saved.language : INITIAL_USER.language);
     const legacyPin =
       typeof saved?.parentPin === 'string' && isValidParentPinFormat(saved.parentPin)
         ? saved.parentPin.trim()
@@ -854,6 +864,7 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return {
       ...INITIAL_USER,
       ...restSaved,
+      language: initialLanguage,
       parentPin: undefined,
       parentPinVerifier: resolvedVerifier,
       parentPinSetupCompleted: Boolean(
@@ -874,6 +885,15 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       },
     };
   });
+
+  const [language, setLanguageState] = useState<LanguageCode>(() => {
+    const persisted = readPersistedLanguage();
+    if (persisted) return persisted;
+    return isValidLanguageCode(user.language) ? user.language : 'en';
+  });
+  const languageRef = useRef<LanguageCode>(language);
+  languageRef.current = language;
+  const hasExplicitLanguageSelectionRef = useRef(false);
 
   const [selectedSurahNumber, setSelectedSurahNumber] = useState<number>(
     () => user.lastRead?.surahNumber || 2
@@ -1060,8 +1080,23 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setStorageMetrics(metrics);
   };
 
-  const applyNormalizedMasterStateToReact = (normalized: PersistedMasterState) => {
-    setUser(normalized.user);
+  const applyNormalizedMasterStateToReact = (
+    normalized: PersistedMasterState,
+    options?: { respectPersistedLanguageKey?: boolean }
+  ) => {
+    const storedLang = options?.respectPersistedLanguageKey ? readPersistedLanguage() : null;
+    const hydratedLang: LanguageCode =
+      options?.respectPersistedLanguageKey && hasExplicitLanguageSelectionRef.current
+        ? languageRef.current
+        : storedLang ||
+          (isValidLanguageCode(normalized.user.language) ? normalized.user.language : 'en');
+    languageRef.current = hydratedLang;
+    persistLanguage(hydratedLang);
+    setLanguageState(hydratedLang);
+    setUser({
+      ...normalized.user,
+      language: hydratedLang,
+    });
     setSelectedSurahNumber(normalized.user.lastRead?.surahNumber || 2);
     setDailyVerseActivity(normalized.dailyVerseActivity);
     setLearningEvents(normalized.learningEvents);
@@ -1092,7 +1127,7 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     hydrateOrMigrateMasterState(normalizePersistedMasterState).then(async ({ state }) => {
       if (!active) return;
       hasHydratedFromDbRef.current = true;
-      applyNormalizedMasterStateToReact(state);
+      applyNormalizedMasterStateToReact(state, { respectPersistedLanguageKey: true });
       await refreshStorageMetrics();
       if (state.user.subscriptionPurchaseSource === 'google_play') {
         void reconcileGooglePlayEntitlements(state.user).then((rec) => {
@@ -1122,9 +1157,10 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const effectiveUser = useMemo(
     () => ({
       ...user,
+      language,
       streakDays: computedStreak.currentStreakDays,
     }),
-    [user, computedStreak.currentStreakDays]
+    [user, language, computedStreak.currentStreakDays]
   );
 
   const currentMasterStateSnapshot = useMemo<PersistedMasterState>(
@@ -1300,6 +1336,14 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const updateUser = (patch: Partial<UserProfile>) => {
+    if (patch.language && isValidLanguageCode(patch.language)) {
+      hasExplicitLanguageSelectionRef.current = true;
+      languageRef.current = patch.language;
+      persistLanguage(patch.language);
+      translationService.setLanguage(patch.language);
+      setBookReaderLanguage(patch.language);
+      setLanguageState(patch.language);
+    }
     setUser((prev) => {
       const next = { ...prev, ...patch };
       if (typeof patch.themeMode === 'string') {
@@ -1312,30 +1356,50 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   };
 
-  const setLanguage = (lang: LanguageCode) => {
-    translationService.setLanguage(lang);
-    updateUser({ language: lang });
-  };
+  const setLanguage = useCallback((lang: LanguageCode) => {
+    const validMeta = translationService.getLanguageMetadata(lang);
+    const nextCode = validMeta.code;
+    hasExplicitLanguageSelectionRef.current = true;
+    languageRef.current = nextCode;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, nextCode);
+      } catch {
+        // Ignore storage errors safely
+      }
+    }
+    persistLanguage(nextCode);
+    translationService.setLanguage(nextCode);
+    setBookReaderLanguage(nextCode);
+    setLanguageState(nextCode);
+    setUser((prev) => (prev.language === nextCode ? prev : { ...prev, language: nextCode }));
+  }, []);
 
   useEffect(() => {
-    translationService.setLanguage(user.language);
-  }, [user.language]);
+    translationService.setLanguage(language, { persist: false });
+  }, [language]);
 
   const languageMeta = useMemo(
-    () => translationService.getLanguageMetadata(user.language),
-    [user.language]
+    () => translationService.getLanguageMetadata(language),
+    [language]
   );
 
   const uiLabels = useMemo(
-    () => translationService.loadDictionary(user.language),
-    [user.language]
+    () => translationService.loadDictionary(language),
+    [language]
   );
 
-  const translate = (key: TranslationKey, params?: Record<string, string | number>) =>
-    translationService.translate(key, user.language, params);
+  const translate = useCallback(
+    (key: TranslationKey, params?: Record<string, string | number>) =>
+      translationService.translate(key, language, params),
+    [language]
+  );
 
-  const resolveText = (content: Partial<Record<LanguageCode, string>> | undefined, fallback = '') =>
-    translationService.resolveLocalizedContent(content, user.language, fallback);
+  const resolveText = useCallback(
+    (content: Partial<Record<LanguageCode, string>> | undefined, fallback = '') =>
+      translationService.resolveLocalizedContent(content, language, fallback),
+    [language]
+  );
 
   const isAudioMuted = Boolean(user.isMuted);
   // Autoplay is permanently disabled across the entire app per user requirement
@@ -2388,9 +2452,9 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return { ok: true };
   };
 
-  const cancelPendingParentPinSetup = () => {
+  const cancelPendingParentPinSetup = useCallback(() => {
     setPendingPinSetup(null);
-  };
+  }, []);
 
   const setupParentPinWithRecovery = (
     currentPin: string,
@@ -2578,7 +2642,7 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         studiedNames99Numbers,
         markName99Studied,
         recentlyOpenedSurahs,
-        user: { ...effectiveUser, darkMode: resolvedTheme === 'dark', themeMode },
+        user: { ...effectiveUser, language, darkMode: resolvedTheme === 'dark', themeMode },
         updateUser,
         themeMode,
         resolvedTheme,
@@ -2587,6 +2651,7 @@ export const IlmizoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toggleAutoPlayRecitation,
         isAudioMuted,
         toggleAudioMute,
+        language,
         setLanguage,
         languageMeta,
         uiLabels,
@@ -2686,9 +2751,9 @@ export function useIlmizo() {
 }
 
 export function useTranslation() {
-  const { user, setLanguage, languageMeta, uiLabels, translate, resolveText } = useIlmizo();
+  const { language, setLanguage, languageMeta, uiLabels, translate, resolveText } = useIlmizo();
   return {
-    language: user.language,
+    language,
     setLanguage,
     languageMeta,
     isRTL: languageMeta.dir === 'rtl',

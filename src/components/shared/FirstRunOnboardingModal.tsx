@@ -11,6 +11,10 @@ import {
 } from '../../services/onboardingPlanEngine';
 import { LivingMascot } from './LivingMascot';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../../services/hapticsService';
+import {
+  loadSeniorMinimalMode,
+  saveSeniorMinimalMode,
+} from '../../services/seniorModeService';
 import { LanguageCode } from '../../types/ilmizo';
 
 interface FirstRunOnboardingModalProps {
@@ -72,6 +76,7 @@ export const FirstRunOnboardingModal: React.FC<FirstRunOnboardingModalProps> = (
     initialProfile?.childFocus || 'balanced'
   );
   const [childAvatar, setChildAvatar] = useState<'Ayaan' | 'Ayla' | 'Mizo'>('Ayaan');
+  const [useSeniorLayout, setUseSeniorLayout] = useState<boolean>(() => loadSeniorMinimalMode());
 
   const sevenDayPreview = useMemo(
     () =>
@@ -103,6 +108,7 @@ export const FirstRunOnboardingModal: React.FC<FirstRunOnboardingModalProps> = (
       lastActiveDateKey: new Date().toISOString().slice(0, 10),
     };
     saveLocalOnboardingProfile(completedProfile);
+    saveSeniorMinimalMode(useSeniorLayout);
     void triggerSuccessHaptic();
 
     const ageBandMeta = CHILD_AGE_BANDS.find((b) => b.id === childAgeBand) || CHILD_AGE_BANDS[1];
@@ -287,6 +293,50 @@ export const FirstRunOnboardingModal: React.FC<FirstRunOnboardingModalProps> = (
                       <span>{mins} min/day</span>
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold text-[#14532D] dark:text-emerald-300">
+                  Home layout comfort (optional)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    {
+                      senior: false,
+                      title: 'Standard Home',
+                      desc: 'Prayer Hero, 8 shortcuts & Khatam card',
+                    },
+                    {
+                      senior: true,
+                      title: 'Senior / Simple',
+                      desc: '4 large-text tiles (Quran, Salah, Duas, Tasbih)',
+                    },
+                  ].map((opt) => {
+                    const active = useSeniorLayout === opt.senior;
+                    return (
+                      <button
+                        key={opt.title}
+                        type="button"
+                        onClick={() => {
+                          void triggerLightHaptic();
+                          setUseSeniorLayout(opt.senior);
+                        }}
+                        className={`min-h-[56px] p-3 rounded-2xl border text-left transition ${
+                          active
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-[#14532D] dark:border-emerald-400 ring-1 ring-emerald-600/25 shadow-2xs'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        <p className="text-xs font-extrabold text-[#14532D] dark:text-emerald-300">
+                          {opt.title}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </>

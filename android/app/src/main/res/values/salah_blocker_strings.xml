@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="salah_blocker_service_label">Ilmizo Salah Focus Shield</string>
+    <string name="salah_blocker_accessibility_desc">Temporarily pauses selected distraction apps (such as Instagram or YouTube) during your active Salah Focus session. Ilmizo only checks the active app package name while a session is running and never reads screen content, messages, or keystrokes.</string>
+</resources>

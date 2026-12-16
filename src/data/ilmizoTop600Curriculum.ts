@@ -514,23 +514,55 @@ function normalizeArabicSkeleton(text: string): string {
     .trim();
 }
 
+function normalizeTranslitKey(text: string): string {
+  return (text || '').toLowerCase().replace(/[^a-z]/g, '');
+}
+
+function buildCanonicalWordKey(arabic: string, transliteration: string): string {
+  const sk = normalizeArabicSkeleton(arabic);
+  const tr = normalizeTranslitKey(transliteration);
+  return sk && tr ? `${sk}|${tr}` : sk || tr;
+}
+
 export function buildIlmizoTop600Curriculum(baseWords: QuranVocabWord[]): QuranVocabWord[] {
   const byId = new Map<string, QuranVocabWord>();
-  const byArabicSkeleton = new Map<string, string>();
+  const byCanonicalKey = new Map<string, string>();
 
-  // 1. Seed existing words first so every existing ID is preserved
+  // 1. Seed & deduplicate base words using Arabic skeleton + transliteration
+  //    so true duplicates (e.g. duplicate Qala/Rabb/Inna) merge cleanly while
+  //    distinct harakat words (e.g. Min مِنْ vs Man مَنْ) remain separate.
   for (const w of baseWords) {
-    byId.set(w.id, { ...w });
-    const sk = normalizeArabicSkeleton(w.arabic);
-    if (sk) byArabicSkeleton.set(sk, w.id);
+    const cKey = buildCanonicalWordKey(w.arabic, w.transliteration);
+    const existingId = cKey ? byCanonicalKey.get(cKey) : undefined;
+    if (existingId && byId.has(existingId)) {
+      const prev = byId.get(existingId)!;
+      byId.set(existingId, {
+        ...prev,
+        occurrencesInQuran: Math.max(prev.occurrencesInQuran || 0, w.occurrencesInQuran || 0),
+        meaning: prev.meaning.length >= w.meaning.length ? prev.meaning : w.meaning,
+        romanUrduMeaning: prev.romanUrduMeaning || w.romanUrduMeaning,
+        exampleAyah:
+          (prev.exampleAyah || '').length >= (w.exampleAyah || '').length
+            ? prev.exampleAyah
+            : w.exampleAyah,
+        exampleRef: prev.exampleRef || w.exampleRef,
+        exampleTranslationEn: prev.exampleTranslationEn || w.exampleTranslationEn,
+        exampleTranslationRomanUrdu:
+          prev.exampleTranslationRomanUrdu || w.exampleTranslationRomanUrdu,
+        rootLetters: prev.rootLetters || w.rootLetters,
+      });
+    } else {
+      byId.set(w.id, { ...w });
+      if (cKey) byCanonicalKey.set(cKey, w.id);
+    }
   }
 
-  // 2. Apply curated Ilmizo Top 600 anchors & typo corrections (matching by ID or Arabic skeleton to avoid transliteration collisions like عَسَىٰ vs عَصَا)
+  // 2. Apply curated Ilmizo Top 600 anchors & typo corrections (matching by ID or canonical key)
   for (const anchor of ILMIZO_CURATED_CURRICULUM_ANCHORS) {
-    const sk = normalizeArabicSkeleton(anchor.arabic);
+    const cKey = buildCanonicalWordKey(anchor.arabic, anchor.transliteration);
     const existingId =
       (anchor.id && byId.has(anchor.id) ? anchor.id : undefined) ||
-      (sk ? byArabicSkeleton.get(sk) : undefined);
+      (cKey ? byCanonicalKey.get(cKey) : undefined);
 
     if (existingId) {
       const existing = byId.get(existingId)!;
@@ -568,7 +600,7 @@ export function buildIlmizoTop600Curriculum(baseWords: QuranVocabWord[]): QuranV
         category: anchor.category,
         frequencySource: 'Ilmizo Top 600 Curriculum (Quranic Arabic Corpus)',
       });
-      if (sk) byArabicSkeleton.set(sk, newId);
+      if (cKey) byCanonicalKey.set(cKey, newId);
     }
   }
 

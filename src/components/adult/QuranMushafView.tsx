@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Compass,
   Moon,
+  Repeat,
   Sparkles,
   Sun,
   Volume2,
@@ -33,7 +34,11 @@ import {
   triggerSuccessHaptic,
 } from '../../services/hapticsService';
 import { useQuranAudioSync } from '../../hooks/useQuranAudioSync';
-import { useAudioPlaybackClock } from '../../services/audioManager';
+import {
+  audioManager,
+  RepeatCountOption,
+  useAudioPlaybackClock,
+} from '../../services/audioManager';
 import {
   formatAyahTextForScript,
   getActiveWordIndexAtProgress,
@@ -88,6 +93,8 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
   const [jumpSheetOpen, setJumpSheetOpen] = useState(false);
   const [jumpTab, setJumpTab] = useState<'page' | 'juz'>('page');
   const [jumpPageInput, setJumpPageInput] = useState<number>(1);
+  const [loopRepeatCount, setLoopRepeatCount] = useState<RepeatCountOption>(1);
+  const swipeTouchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const { state: khatamState, completePage: markKhatamPageComplete } = useKhatamPlanner();
 
@@ -235,15 +242,20 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
     );
   };
 
-  const handleThemeChange = (theme: 'ivory' | 'sepia' | 'night') => {
+  const handleThemeChange = (theme: 'ivory' | 'sepia' | 'night' | 'oled') => {
     const nextPrefs: QuranReaderPreferences = { ...prefs, mushafParchmentTheme: theme };
     setPrefs(nextPrefs);
     saveQuranReaderPreferences(nextPrefs);
+    void triggerSelectionHaptic();
   };
 
   if (!currentPage) return null;
 
-  const effectiveTheme = darkMode ? 'night' : prefs.mushafParchmentTheme;
+  const effectiveTheme: 'ivory' | 'sepia' | 'night' | 'oled' =
+    darkMode && (prefs.mushafParchmentTheme === 'ivory' || prefs.mushafParchmentTheme === 'sepia')
+      ? 'night'
+      : prefs.mushafParchmentTheme;
+  const isDarkPaper = effectiveTheme === 'night' || effectiveTheme === 'oled';
   const isPageBookmarked = prefs.bookmarkedPages.some(
     (b) => b.surahNumber === surahPayload.meta.number && b.pageIndex === currentPage.pageIndex
   );
@@ -258,11 +270,55 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
       : 'text-[36px] leading-[2.5]';
 
   const surfaceClasses =
-    effectiveTheme === 'night'
+    effectiveTheme === 'oled'
+      ? 'bg-[#040B07] text-amber-50 border-emerald-500/30'
+      : effectiveTheme === 'night'
       ? 'bg-[#081F15] text-amber-50 border-amber-400/35'
       : effectiveTheme === 'sepia'
       ? 'bg-[#F8F0DF] text-[#1C1917] border-[#D4AF37]/60'
       : 'bg-[#FFFDF8] text-[#0F291E] border-[#D4AF37]/55';
+
+  const handleTouchStartMushaf = (e: React.TouchEvent<HTMLElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    swipeTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEndMushaf = (e: React.TouchEvent<HTMLElement>) => {
+    const start = swipeTouchStartRef.current;
+    swipeTouchStartRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    // Require clear horizontal swipe (prevents misfire during vertical scroll)
+    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      if (dx < 0 && canGoNext) {
+        handleStepPage(1);
+      } else if (dx > 0 && canGoPrev) {
+        handleStepPage(-1);
+      }
+    }
+  };
+
+  const handlePlayAyahWithRepeat = (ayah: AyahItem, repeatOpt: RepeatCountOption) => {
+    setLoopRepeatCount(repeatOpt);
+    void triggerSelectionHaptic();
+    if (repeatOpt === 1) {
+      onPlayAyahAudio(ayah);
+      return;
+    }
+    void audioManager.playAyahRange({
+      surahNumber: surahPayload.meta.number,
+      startAyah: ayah.numberInSurah,
+      endAyah: ayah.numberInSurah,
+      repeatOption: repeatOpt,
+      isOnline: typeof navigator === 'undefined' ? true : navigator.onLine,
+      onAyahChange: (_s, a) => onSelectAyah(a),
+    });
+    const label = repeatOpt === 'infinite' ? '∞ loop' : `${repeatOpt}x repeat`;
+    onToast?.(`Looping ${surahPayload.meta.nameTranslit} ${surahPayload.meta.number}:${ayah.numberInSurah} (${label})`);
+  };
 
   const selectedAyahObj =
     currentPage.ayahs.find((a) => a.numberInSurah === activeAyahNumber) || currentPage.ayahs[0];
@@ -322,30 +378,46 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
             ))}
           </div>
 
-          {!darkMode && (
-            <div className="flex items-center bg-[var(--bg-subtle)] rounded-xl p-0.5">
-              {(['ivory', 'sepia', 'night'] as const).map((theme) => (
-                <button
-                  key={theme}
-                  type="button"
-                  onClick={() => handleThemeChange(theme)}
-                  className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-extrabold capitalize transition ${
-                    prefs.mushafParchmentTheme === theme
-                      ? 'bg-[#14532D] text-white'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {theme === 'night' ? (
-                    <Moon className="w-3.5 h-3.5 inline" />
-                  ) : theme === 'ivory' ? (
-                    <Sun className="w-3.5 h-3.5 inline" />
-                  ) : (
-                    'Warm'
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+          {/* 1-Tap Paper Theme Switcher (Ivory / Warm Sepia / Night / Tahajjud OLED) */}
+          <div
+            role="group"
+            aria-label="Mushaf Paper Theme"
+            className="flex items-center bg-[var(--bg-subtle)] rounded-xl p-0.5 border border-[var(--border-subtle)]"
+          >
+            {(
+              (darkMode
+                ? [
+                    { id: 'night', label: 'Night' },
+                    { id: 'oled', label: 'OLED' },
+                    { id: 'sepia', label: 'Warm' },
+                  ]
+                : [
+                    { id: 'ivory', label: 'Ivory' },
+                    { id: 'sepia', label: 'Warm' },
+                    { id: 'night', label: 'Night' },
+                    { id: 'oled', label: 'OLED' },
+                  ]) as ReadonlyArray<{ id: 'ivory' | 'sepia' | 'night' | 'oled'; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={effectiveTheme === opt.id}
+                onClick={() => handleThemeChange(opt.id)}
+                className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-extrabold transition inline-flex items-center gap-1 ${
+                  effectiveTheme === opt.id
+                    ? 'bg-[#14532D] text-[#FDE68A] shadow-2xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {opt.id === 'night' ? (
+                  <Moon className="w-3 h-3" />
+                ) : opt.id === 'ivory' ? (
+                  <Sun className="w-3 h-3" />
+                ) : null}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
 
           <button
             type="button"
@@ -396,9 +468,11 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
         </div>
       </div>
 
-      {/* Calm Ornamental 604-Page Mushaf Frame */}
+      {/* Calm Ornamental 604-Page Mushaf Frame with Swipe Page-Turn */}
       <article
         aria-label={`Surah ${surahPayload.meta.nameTranslit} Mushaf Page ${canonicalMushafPage} of ${MUSHAF_TOTAL_PAGES}`}
+        onTouchStart={handleTouchStartMushaf}
+        onTouchEnd={handleTouchEndMushaf}
         className={`rounded-[24px] border-2 p-5 sm:p-7 shadow-sm space-y-5 transition-colors ${surfaceClasses}`}
       >
         {/* Surah Page Header */}
@@ -457,11 +531,11 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
                 }}
                 className={`inline rounded-xl px-1.5 py-0.5 cursor-pointer transition-all duration-300 ${
                   isReciting
-                    ? effectiveTheme === 'night'
+                    ? isDarkPaper
                       ? 'ilmizo-ayah-span-playing text-amber-100'
                       : 'ilmizo-ayah-span-playing text-[#0F3826]'
                     : isSelected
-                    ? effectiveTheme === 'night'
+                    ? isDarkPaper
                       ? 'bg-amber-400/20 text-amber-100'
                       : 'bg-amber-200/55 text-[#0F3826]'
                     : 'hover:bg-amber-300/20'
@@ -487,7 +561,7 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
                   className={`inline-block mx-1 text-[0.72em] font-bold tabular-nums ${
                     bookmarked
                       ? 'text-emerald-600'
-                      : effectiveTheme === 'night'
+                      : isDarkPaper
                       ? 'text-amber-300'
                       : 'text-amber-700'
                   }`}
@@ -500,55 +574,95 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = ({
           })}
         </div>
 
-        {/* Selected Ayah Quiet Action Strip */}
+        {/* Selected Ayah Quiet Action Strip + Quick Hifz Repeat Loop Bar (1x / 3x / 5x / ∞) */}
         {selectedAyahObj && (
           <div
-            className={`rounded-2xl p-3 border flex flex-wrap items-center justify-between gap-2 text-xs ${
-              effectiveTheme === 'night'
+            className={`rounded-2xl p-3 border space-y-2.5 text-xs ${
+              isDarkPaper
                 ? 'bg-white/5 border-white/10 text-emerald-100'
                 : 'bg-white/80 border-emerald-950/10 text-slate-800'
             }`}
           >
-            <div className="min-w-0 flex-1">
-              <p className="font-extrabold tabular-nums">
-                Selected: {surahPayload.meta.nameTranslit} {surahPayload.meta.number}:
-                {selectedAyahObj.numberInSurah}
-              </p>
-              <p className="text-[11px] opacity-80 line-clamp-2 mt-0.5">
-                {selectedAyahObj.translations.en}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onPlayAyahAudio(selectedAyahObj)}
-                className="min-h-[40px] px-3 rounded-xl bg-[#14532D] hover:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
-              >
-                <Volume2 className="w-3.5 h-3.5 text-amber-300" />
-                <span>Recite</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleBookmarkAyah(selectedAyahObj)}
-                className="min-h-[40px] px-3 rounded-xl border border-amber-400/60 bg-amber-50 dark:bg-amber-500/20 text-emerald-950 dark:text-amber-200 text-xs font-extrabold inline-flex items-center gap-1 transition"
-              >
-                <Bookmark
-                  className={`w-3.5 h-3.5 ${
-                    isAyahBookmarked(selectedAyahObj.numberInSurah) ? 'fill-current' : ''
-                  }`}
-                />
-                <span>{isAyahBookmarked(selectedAyahObj.numberInSurah) ? 'Saved' : 'Bookmark'}</span>
-              </button>
-              {onCreateReminderCard && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-extrabold tabular-nums">
+                  Selected: {surahPayload.meta.nameTranslit} {surahPayload.meta.number}:
+                  {selectedAyahObj.numberInSurah}
+                </p>
+                <p className="text-[11px] opacity-80 line-clamp-2 mt-0.5">
+                  {selectedAyahObj.translations.en}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onCreateReminderCard(selectedAyahObj)}
-                  className="min-h-[40px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-extrabold inline-flex items-center gap-1 transition"
+                  onClick={() => handlePlayAyahWithRepeat(selectedAyahObj, loopRepeatCount)}
+                  className="min-h-[40px] px-3 rounded-xl bg-[#14532D] hover:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Card</span>
+                  <Volume2 className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Recite</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => onToggleBookmarkAyah(selectedAyahObj)}
+                  className="min-h-[40px] px-3 rounded-xl border border-amber-400/60 bg-amber-50 dark:bg-amber-500/20 text-emerald-950 dark:text-amber-200 text-xs font-extrabold inline-flex items-center gap-1 transition"
+                >
+                  <Bookmark
+                    className={`w-3.5 h-3.5 ${
+                      isAyahBookmarked(selectedAyahObj.numberInSurah) ? 'fill-current' : ''
+                    }`}
+                  />
+                  <span>{isAyahBookmarked(selectedAyahObj.numberInSurah) ? 'Saved' : 'Bookmark'}</span>
+                </button>
+                {onCreateReminderCard && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateReminderCard(selectedAyahObj)}
+                    className="min-h-[40px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-extrabold inline-flex items-center gap-1 transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Card</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Quick Hifz Ayah Repeat Loop Bar (1x / 3x / 5x / ∞) */}
+            <div
+              role="group"
+              aria-label="Ayah Repeat Loop Mode"
+              className="flex items-center justify-between gap-2 pt-2 border-t border-current/10 flex-wrap"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold opacity-85">
+                <Repeat className="w-3.5 h-3.5 text-amber-500" />
+                <span>Hifz Loop · Swipe page left/right</span>
+              </span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { value: 1, label: '1x' },
+                    { value: 3, label: '3x' },
+                    { value: 5, label: '5x' },
+                    { value: 'infinite', label: '∞' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    aria-pressed={loopRepeatCount === opt.value}
+                    onClick={() => handlePlayAyahWithRepeat(selectedAyahObj, opt.value)}
+                    className={`min-h-[34px] min-w-[36px] px-2.5 rounded-lg text-[11px] font-extrabold tabular-nums transition active:scale-95 ${
+                      loopRepeatCount === opt.value
+                        ? 'bg-[#14532D] text-[#FDE68A] shadow-2xs'
+                        : isDarkPaper
+                        ? 'bg-white/10 text-emerald-100 hover:bg-white/15'
+                        : 'bg-emerald-950/5 text-emerald-950 hover:bg-emerald-950/10'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}

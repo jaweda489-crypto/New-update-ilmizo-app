@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { AnimatePresence, motion, PanInfo, useReducedMotion } from 'motion/react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, PanInfo, useDragControls, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
 import { triggerSelectionHaptic } from '../../services/hapticsService';
 
@@ -17,8 +18,8 @@ export interface BottomSheetProps {
 
 /**
  * Reusable Native-Style Bottom Sheet (Mobile) & Calm Centered Dialog (Desktop md+).
- * Supports spring open/close, drag-to-dismiss on mobile, Escape key, reduced-motion,
- * safe-area padding, and full Light/Dark semantic theme tokens.
+ * Uses a portal to document.body and restricts drag gestures strictly to the top handle
+ * so touch clicks on buttons inside the sheet register 100% reliably on iOS & Android.
  */
 export const BottomSheet: React.FC<BottomSheetProps> = ({
   open,
@@ -31,6 +32,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   maxHeightClassName = 'max-h-[85vh]',
 }) => {
   const prefersReducedMotion = useReducedMotion();
+  const dragControls = useDragControls();
 
   useEffect(() => {
     if (!open) return;
@@ -51,11 +53,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     }
   };
 
-  return (
+  const sheetNode = (
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4"
+          className="fixed inset-0 z-[115] flex items-end md:items-center justify-center md:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -98,24 +100,33 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 : { type: 'spring', stiffness: 390, damping: 34, mass: 0.85 }
             }
             drag={preventBackdropDismiss || prefersReducedMotion ? false : 'y'}
+            dragControls={dragControls}
+            dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0.04, bottom: 0.35 }}
             onDragEnd={handleDragEnd}
-            className={`relative z-10 w-full md:max-w-lg rounded-t-[28px] md:rounded-3xl bg-[var(--bg-sheet)] text-[var(--text-primary)] border-t md:border border-[var(--border-subtle)] shadow-2xl flex flex-col overflow-hidden pb-safe ${maxHeightClassName}`}
+            className={`relative z-10 w-full md:max-w-lg rounded-t-[28px] md:rounded-[28px] bg-[var(--bg-sheet)] text-[var(--text-primary)] border-t-2 md:border border-[#DFB958]/45 shadow-[0_-12px_36px_rgba(7,32,20,0.22)] flex flex-col overflow-hidden pb-safe ${maxHeightClassName}`}
           >
-            {/* Mobile Drag Handle */}
-            <div className="md:hidden pt-3 pb-1 flex justify-center cursor-grab active:cursor-grabbing">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-emerald-200/25" />
+            {/* Mobile Drag Handle — ONLY this handle initiates vertical drag */}
+            <div
+              onPointerDown={(e) => {
+                if (!preventBackdropDismiss && !prefersReducedMotion) {
+                  dragControls.start(e);
+                }
+              }}
+              className="md:hidden pt-3 pb-1 flex justify-center cursor-grab active:cursor-grabbing touch-none"
+            >
+              <div className="w-10 h-1.5 rounded-full bg-[#DFB958]/55 dark:bg-[#DFB958]/45" />
             </div>
 
             {/* Header */}
-            <div className="flex items-start justify-between gap-3 px-5 pt-3 md:pt-5 pb-3 border-b border-[var(--divider)]">
+            <div className="flex items-start justify-between gap-3 px-5 pt-3 md:pt-5 pb-3.5 border-b border-[var(--divider)]">
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-extrabold text-[var(--text-primary)] leading-snug">
+                <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-[var(--text-primary)] leading-snug">
                   {title}
                 </h2>
                 {subtitle && (
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                  <p className="text-xs font-medium text-[var(--text-secondary)] mt-0.5 leading-relaxed">
                     {subtitle}
                   </p>
                 )}
@@ -124,7 +135,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="min-w-[40px] min-h-[40px] rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0 transition active:scale-95"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0 transition active:scale-95"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -146,4 +157,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(sheetNode, document.body);
+  }
+  return sheetNode;
 };

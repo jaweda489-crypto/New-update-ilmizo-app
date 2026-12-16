@@ -21,7 +21,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useIlmizo } from '../../context/IlmizoContext';
+import { useIlmizo, useTranslation } from '../../context/IlmizoContext';
+import { getDeepUiCopy } from '../../services/deepUiLocalization';
 import { CharacterAvatar, SyncStatusBadge } from '../pwa/PWAComponents';
 import { ChildProfile, EntitlementTier } from '../../types/ilmizo';
 
@@ -44,9 +45,13 @@ import {
 } from '../../services/subscriptionEngine';
 import { FamilyPlusPaywallModal } from '../shared/FamilyPlusPaywallModal';
 import { WeeklyProgressCard } from './WeeklyProgressCard';
+import { ParentCustomRewardsCard } from './ParentCustomRewardsCard';
+import { ParentTarbiyahStudioSection } from './ParentTarbiyahStudioSection';
+import { loadParentRewardsForChild } from '../../services/parentRewardsEngine';
 import { playGentleCelebrationChime } from '../../services/celebrationEffects';
 import { InfoDisclosure, SkeletonCard } from '../design-system/IlmizoPrimitives';
 import { SelectSheetField } from '../sheets/SelectSheet';
+import { FlagshipHeaderBackdrop } from '../adult/FlagshipScreenHeader';
 
 export const ParentHubView: React.FC = () => {
   const {
@@ -79,11 +84,15 @@ export const ParentHubView: React.FC = () => {
     resetParentPinWithRecoveryCodeAsync,
     isKidsScreenTimeLocked,
   } = useIlmizo();
+  const { language } = useTranslation();
+  const ui = getDeepUiCopy(language);
 
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
   const [firstTimePinInput, setFirstTimePinInput] = useState('');
   const [firstTimeRecoveryConfirmed, setFirstTimeRecoveryConfirmed] = useState(false);
+  const [isGeneratingPin, setIsGeneratingPin] = useState(false);
+  const [copiedRecoveryCode, setCopiedRecoveryCode] = useState(false);
 
   // PIN Gate Recovery Code Reset state
   const [showGateRecovery, setShowGateRecovery] = useState(false);
@@ -117,12 +126,14 @@ export const ParentHubView: React.FC = () => {
   );
   const [recoverySavedConfirmed, setRecoverySavedConfirmed] = useState(false);
 
-  // Discard any unconfirmed pending PIN/recovery setup if the parent leaves Parent Hub
+  // Discard any unconfirmed pending PIN/recovery setup ONLY when the parent actually leaves Parent Hub
+  const cancelPendingPinRef = React.useRef(cancelPendingParentPinSetup);
+  cancelPendingPinRef.current = cancelPendingParentPinSetup;
   React.useEffect(() => {
     return () => {
-      cancelPendingParentPinSetup();
+      cancelPendingPinRef.current();
     };
-  }, [cancelPendingParentPinSetup]);
+  }, []);
 
   // Parent-awarded Good Deed state
   const [parentDeedTitle, setParentDeedTitle] = useState('');
@@ -226,37 +237,44 @@ export const ParentHubView: React.FC = () => {
 
   if (!unlocked) {
     return (
-      <div className="max-w-md mx-auto my-6 rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 sm:p-8 shadow-lg border border-[var(--border-subtle)] text-center space-y-5 relative transition-colors">
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={goBack}
-            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[var(--bg-elevated)] hover:opacity-90 text-[var(--text-primary)] border border-[var(--border-subtle)] flex items-center justify-center transition active:scale-95"
-            aria-label="Go Back"
-            title="Go Back"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/40 text-emerald-900 dark:text-emerald-200 border border-emerald-200/70 dark:border-emerald-700/40 text-[11px] font-bold">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
-            Child-Safe Parental Gate
-          </span>
-          <InfoDisclosure
-            label="Security"
-            sheetTitle="Local Family Guardrail"
-            sheetSubtitle="Salted on-device PIN verification"
-          >
-            <p>
-              Parent PIN verification is a local family guardrail to prevent accidental child edits on this device; it is stored as a salted on-device hash and never exported in plain text.
-            </p>
-            <p>
-              Because Ilmizo is 100% local-first without cloud accounts, losing both your PIN and your single-use Recovery Code requires clearing local browser storage.
-            </p>
-          </InfoDisclosure>
+      <div className="max-w-md mx-auto my-6 rounded-[28px] overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[0_14px_36px_rgba(12,48,30,0.12)] dark:shadow-none border border-[var(--border-subtle)] text-center relative transition-colors">
+        {/* Flagship Emerald Mosque-Arch Crown */}
+        <div className="relative overflow-hidden bg-gradient-to-b from-[#072B1B] via-[#0D3F26] to-[#0A321F] text-white px-5 pt-4 pb-6 border-b border-[#DFB958]/35">
+          <FlagshipHeaderBackdrop />
+          <div className="relative z-10 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={goBack}
+                className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/12 hover:bg-white/20 text-[#FDE68A] border border-[#DFB958]/40 flex items-center justify-center transition active:scale-95"
+                aria-label="Go Back"
+                title="Go Back"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FDE68A]">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#FDE68A]" />
+                {language === 'en' ? 'Child-Safe Parental Gate' : ui.parentGateBadge}
+              </span>
+              <InfoDisclosure
+                label={ui.parentSecurityLabel}
+                sheetTitle="Local Family Guardrail"
+                sheetSubtitle="Salted on-device PIN verification"
+              >
+                <p>
+                  Parent PIN verification is a local family guardrail to prevent accidental child edits on this device; it is stored as a salted on-device hash and never exported in plain text.
+                </p>
+                <p>
+                  Because Ilmizo is 100% local-first without cloud accounts, losing both your PIN and your single-use Recovery Code requires clearing local browser storage.
+                </p>
+              </InfoDisclosure>
+            </div>
+            <div className="w-14 h-14 rounded-2xl bg-white/10 border border-[#DFB958]/50 text-[#FDE68A] flex items-center justify-center mx-auto shadow-md">
+              <Lock className="w-7 h-7" />
+            </div>
+          </div>
         </div>
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#0F3826] to-[#14532D] text-amber-300 flex items-center justify-center mx-auto shadow-md">
-          <Lock className="w-8 h-8" />
-        </div>
+        <div className="p-6 sm:p-7 space-y-5">
 
         {!isParentPinConfigured ? (
           <div className="space-y-4 text-left">
@@ -273,16 +291,28 @@ export const ParentHubView: React.FC = () => {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (isGeneratingPin || firstTimePinInput.length !== 4) return;
                   setPinUpdateFeedback(null);
-                  const res = await beginParentPinSetup('', firstTimePinInput);
-                  if (!res.ok) {
+                  setIsGeneratingPin(true);
+                  try {
+                    const res = await beginParentPinSetup('', firstTimePinInput);
+                    if (!res.ok) {
+                      setPinUpdateFeedback({
+                        ok: false,
+                        text: res.error || 'Please enter a valid 4-digit PIN.',
+                      });
+                      return;
+                    }
+                    setFirstTimeRecoveryConfirmed(false);
+                    setCopiedRecoveryCode(false);
+                  } catch {
                     setPinUpdateFeedback({
                       ok: false,
-                      text: res.error || 'Please enter a valid 4-digit PIN.',
+                      text: 'Could not generate your PIN security code. Please try again.',
                     });
-                    return;
+                  } finally {
+                    setIsGeneratingPin(false);
                   }
-                  setFirstTimeRecoveryConfirmed(false);
                 }}
                 className="space-y-3"
               >
@@ -309,10 +339,12 @@ export const ParentHubView: React.FC = () => {
                 )}
                 <button
                   type="submit"
-                  disabled={firstTimePinInput.length !== 4}
+                  disabled={firstTimePinInput.length !== 4 || isGeneratingPin}
                   className="w-full min-h-[48px] rounded-2xl bg-[#14532D] disabled:opacity-40 text-white font-bold text-xs hover:bg-emerald-800 transition shadow-sm"
                 >
-                  Generate Recovery Code & Continue
+                  {isGeneratingPin
+                    ? 'Generating Recovery Code...'
+                    : 'Generate Recovery Code & Continue'}
                 </button>
               </form>
             ) : (
@@ -323,15 +355,32 @@ export const ParentHubView: React.FC = () => {
                 <div className="rounded-xl bg-[var(--bg-surface)] border border-amber-300 dark:border-amber-400/40 py-3 px-4 text-center font-mono text-lg font-extrabold tracking-wider text-[var(--text-primary)] select-all">
                   {pendingPinSetup.recoveryCode}
                 </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      if (navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(pendingPinSetup.recoveryCode);
+                        setCopiedRecoveryCode(true);
+                        setTimeout(() => setCopiedRecoveryCode(false), 2500);
+                      }
+                    } catch {
+                      // Clipboard may be unavailable in restricted contexts; user can still select-all above
+                    }
+                  }}
+                  className="w-full min-h-[40px] rounded-xl bg-amber-100 dark:bg-amber-500/25 border border-amber-300 dark:border-amber-400/40 text-amber-950 dark:text-amber-100 font-bold text-xs transition active:scale-[0.99]"
+                >
+                  {copiedRecoveryCode ? 'Recovery Code Copied ✓' : 'Copy Recovery Code'}
+                </button>
                 <p className="text-xs text-amber-950 dark:text-amber-100 leading-relaxed">
-                  Your PIN is <strong>not saved yet</strong>. Write down this recovery code first. If you refresh or cancel before confirming, your PIN setup will be discarded.
+                  Your PIN is <strong>not saved yet</strong>. Write down or copy this recovery code first. If you refresh or cancel before confirming, your PIN setup will be discarded.
                 </p>
                 <label className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={firstTimeRecoveryConfirmed}
                     onChange={(e) => setFirstTimeRecoveryConfirmed(e.target.checked)}
-                    className="rounded border-amber-400 text-emerald-800"
+                    className="w-4 h-4 rounded border-amber-400 text-emerald-800 shrink-0"
                   />
                   <span>I have saved this recovery code in a safe place</span>
                 </label>
@@ -342,8 +391,9 @@ export const ParentHubView: React.FC = () => {
                       cancelPendingParentPinSetup();
                       setFirstTimePinInput('');
                       setFirstTimeRecoveryConfirmed(false);
+                      setCopiedRecoveryCode(false);
                     }}
-                    className="flex-1 min-h-[42px] py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold text-xs"
+                    className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-bold text-xs"
                   >
                     Cancel
                   </button>
@@ -355,10 +405,11 @@ export const ParentHubView: React.FC = () => {
                       if (res.ok) {
                         setFirstTimePinInput('');
                         setFirstTimeRecoveryConfirmed(false);
+                        setCopiedRecoveryCode(false);
                         setUnlocked(true);
                       }
                     }}
-                    className="flex-1 min-h-[42px] py-2.5 rounded-xl bg-[#14532D] disabled:opacity-40 text-white font-bold text-xs"
+                    className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-[#14532D] disabled:opacity-40 text-white font-bold text-xs"
                   >
                     Confirm & Save PIN
                   </button>
@@ -563,6 +614,7 @@ export const ParentHubView: React.FC = () => {
             </div>
           </>
         )}
+        </div>
       </div>
     );
   }
@@ -570,6 +622,10 @@ export const ParentHubView: React.FC = () => {
   const unresolvedPractice = activeChild ? activeChild.needsPractice.filter((np) => !np.resolved) : [];
   const pendingDeeds = activeChild ? activeChild.goodDeeds.filter((d) => !d.parentConfirmed) : [];
   const confirmedDeeds = activeChild ? activeChild.goodDeeds.filter((d) => d.parentConfirmed) : [];
+  const pendingRewardClaimsCount = activeChild
+    ? loadParentRewardsForChild(activeChild.id).filter((r) => r.status === 'requested').length
+    : 0;
+  const overviewPendingCount = pendingDeeds.length + pendingRewardClaimsCount;
   const kidsQuizAttempts = quizAttempts.filter(
     (q) => q.mode === 'kids' && (!q.childId || q.childId === activeChild?.id)
   );
@@ -579,94 +635,101 @@ export const ParentHubView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-24">
-      {/* Top Hero Banner */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#0F3826] via-[#14532D] to-emerald-900 p-6 text-white shadow-md flex flex-wrap items-center justify-between gap-4 border border-amber-400/20">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={goBack}
-            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25 transition active:scale-95"
-            aria-label="Go Back"
-            title="Go Back"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold">Parent Hub & Family Tarbiyah</h1>
-              <SyncStatusBadge />
+      {/* Flagship Emerald Mosque-Arch Hero Header + Integrated 3-Tab Switcher */}
+      <header className="relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#072B1B] via-[#0D3F26] to-[#0A321F] p-5 sm:p-6 text-white shadow-[0_10px_28px_rgba(7,32,20,0.22)] border border-[#DFB958]/35 space-y-4">
+        <FlagshipHeaderBackdrop />
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={goBack}
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/12 hover:bg-white/20 border border-[#DFB958]/40 text-[#FDE68A] flex items-center justify-center transition active:scale-95 shrink-0"
+              aria-label="Go Back"
+              title="Go Back"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-extrabold tracking-tight">Parent Hub & Family Tarbiyah</h1>
+                <SyncStatusBadge />
+              </div>
+              <p className="text-xs font-medium text-emerald-100/80 mt-0.5">
+                {childrenProfiles.length} / 5 Child Profiles · Zero Ad-Tracking · Local-First Evidence
+              </p>
             </div>
-            <p className="text-xs text-emerald-200 mt-0.5">
-              {childrenProfiles.length} / 5 Child Profiles Active · Zero Child Ad-Tracking · Real Recorded Evidence Only
-            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setUnlocked(false)}
+              className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-xs min-h-[42px] flex items-center gap-1.5 transition"
+            >
+              <Lock className="w-3.5 h-3.5 text-[#FDE68A]" />
+              <span>Lock Gate</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('kids')}
+              className="px-4 py-2 rounded-full bg-gradient-to-b from-[#FCE18A] to-[#EAB308] hover:brightness-105 text-[#0F291E] font-bold text-xs min-h-[42px] shadow-xs transition active:scale-95"
+            >
+              Launch Kids World ({activeChild?.name}) →
+            </button>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setUnlocked(false)}
-            className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs min-h-[44px] flex items-center gap-1.5"
-          >
-            <Lock className="w-3.5 h-3.5" />
-            <span>Lock Gate</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('kids')}
-            className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-bold text-xs min-h-[44px] shadow-sm transition"
-          >
-            Launch Kids World ({activeChild?.name}) →
-          </button>
-        </div>
-      </div>
 
-      {/* 3-Tab Parent Hub Navigation: Overview | Profiles | Safety */}
-      <div
-        role="tablist"
-        aria-label="Parent Hub Sections"
-        className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-2xs"
-      >
-        {(
-          [
-            {
-              id: 'overview',
-              label: 'Overview',
-              badge: pendingDeeds.length > 0 ? String(pendingDeeds.length) : undefined,
-            },
-            { id: 'profiles', label: 'Profiles', badge: `${childrenProfiles.length}/5` },
-            { id: 'safety', label: 'Safety' },
-          ] as const
-        ).map((tab) => {
-          const isActive = activeParentTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveParentTab(tab.id)}
-              className={`min-h-[44px] rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
-                isActive
-                  ? 'bg-[#14532D] text-white shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <span>{tab.label}</span>
-              {'badge' in tab && tab.badge && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
-                    isActive
-                      ? 'bg-amber-400 text-emerald-950'
-                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+        {/* Integrated 3-Tab Parent Hub Switcher inside Flagship Header */}
+        <div
+          role="tablist"
+          aria-label="Parent Hub Sections"
+          className="relative z-10 grid grid-cols-3 gap-1 p-1 rounded-full bg-black/25 border border-[#DFB958]/25"
+        >
+          {(
+            [
+              {
+                id: 'overview',
+                label: 'Overview',
+                localizedLabel: ui.parentTabOverview,
+                badge: overviewPendingCount > 0 ? String(overviewPendingCount) : undefined,
+              },
+              {
+                id: 'profiles',
+                label: 'Profiles',
+                localizedLabel: ui.parentTabProfiles,
+                badge: `${childrenProfiles.length}/5`,
+              },
+              { id: 'safety', label: 'Safety', localizedLabel: ui.parentTabSafety },
+            ] as const
+          ).map((tab) => {
+            const isActive = activeParentTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveParentTab(tab.id)}
+                className={`min-h-[40px] rounded-full text-xs transition flex items-center justify-center gap-1.5 ${
+                  isActive
+                    ? 'bg-gradient-to-b from-[#FDE073] via-[#F5B935] to-[#E5A31E] text-[#112A1E] font-bold shadow-xs'
+                    : 'text-emerald-100/85 hover:text-white font-semibold'
+                }`}
+              >
+                <span>{tab.localizedLabel}</span>
+                {'badge' in tab && tab.badge && (
+                  <span
+                    className={`text-[11px] font-bold tabular-nums ${
+                      isActive ? 'text-[#112A1E]/80' : 'text-[#FDE68A]'
+                    }`}
+                  >
+                    ({tab.badge})
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </header>
 
       {/* Quick Child Selector Strip (visible across Overview & Safety when >1 child) */}
       {activeParentTab !== 'profiles' && childrenProfiles.length > 1 && (
@@ -705,11 +768,12 @@ export const ParentHubView: React.FC = () => {
             <Download className="w-5 h-5" />
           </div>
           <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xs sm:text-sm font-extrabold text-amber-950 dark:text-amber-200">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 className="text-xs sm:text-sm font-bold text-amber-950 dark:text-amber-200">
                 Weekly Backup Recommended
               </h2>
-              <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-amber-300/70 dark:border-amber-400/35 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+              <span aria-hidden="true" className="text-amber-700/60 dark:text-amber-300/60">·</span>
+              <span className="text-[11px] font-medium text-amber-900/90 dark:text-amber-200/85">
                 {user.lastBackupExportedAtIso
                   ? `Last saved: ${new Date(user.lastBackupExportedAtIso).toLocaleDateString()}`
                   : 'Not backed up yet'}
@@ -731,10 +795,82 @@ export const ParentHubView: React.FC = () => {
       </div>
       )}
 
-      {/* Weekly Family Tarbiyah Report Card */}
+      {/* Weekly Family Tarbiyah Report Card (PNG + WhatsApp Share) */}
       {activeChild && (
         <WeeklyProgressCard
           child={activeChild}
+          onStatusMessage={(msg) => {
+            setRestoreStatusMsg(msg);
+            setRestoreToast(true);
+            window.setTimeout(() => setRestoreToast(false), 3200);
+          }}
+        />
+      )}
+
+      {/* Parent Custom Family Rewards Store & Claim Approvals */}
+      {activeChild && (
+        <ParentCustomRewardsCard
+          child={activeChild}
+          onFulfillReward={(reward) => {
+            updateChildProfile(activeChild.id, {
+              stars: Math.max(0, activeChild.stars - reward.starCost),
+              recentActivities: [
+                {
+                  id: `act_rew_${Date.now()}`,
+                  title: `Reward Given: ${reward.title} (-${reward.starCost} ★)`,
+                  pillar: 'family',
+                  timestamp: 'Just now',
+                },
+                ...activeChild.recentActivities.slice(0, 9),
+              ],
+            });
+            logLearningEvent(
+              'lesson_completed',
+              `kids_reward_${reward.id}`,
+              `Parent Fulfilled Reward: ${reward.title}`,
+              'kids',
+              activeChild.id
+            );
+          }}
+          onStatusMessage={(msg) => {
+            setRestoreStatusMsg(msg);
+            setRestoreToast(true);
+            window.setTimeout(() => setRestoreToast(false), 3200);
+          }}
+        />
+      )}
+
+      {/* Unified Family+ Tarbiyah Studio: Madrasah Hifz, Hero Stories, Ask Islam Log & Printable Kits */}
+      {activeChild && (
+        <ParentTarbiyahStudioSection
+          child={activeChild}
+          hasFamilyPlus={isFamilyPlusActive(user)}
+          reciterName={user.reciterName || 'Mishary Rashid Alafasy'}
+          onApproveHifz={(assignment) => {
+            updateChildProfile(activeChild.id, {
+              stars: activeChild.stars + assignment.bonusStars,
+              recentActivities: [
+                {
+                  id: `act_hifz_${Date.now()}`,
+                  title: `Madrasah Hifz Approved: ${assignment.surahName} (+${assignment.bonusStars} ★)`,
+                  pillar: 'quran',
+                  timestamp: 'Just now',
+                },
+                ...activeChild.recentActivities.slice(0, 9),
+              ],
+            });
+            logLearningEvent(
+              'quran_ayah_read',
+              `kids_madrasah_hifz_${assignment.id}`,
+              `Approved Madrasah Hifz: ${assignment.surahName} (${assignment.startAyah}-${assignment.endAyah})`,
+              'kids',
+              activeChild.id
+            );
+          }}
+          onRequestUpgrade={(reason) => {
+            setPaywallReason(reason);
+            setPaywallOpen(true);
+          }}
           onStatusMessage={(msg) => {
             setRestoreStatusMsg(msg);
             setRestoreToast(true);

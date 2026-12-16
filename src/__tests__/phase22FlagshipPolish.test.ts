@@ -679,14 +679,16 @@ test('Phase 24 Complete Blueprint: 5 Special Learning Modules, Surah Memorizatio
     'AdultModeView must mount SpecialModulesHub and SurahMemorizationCheckCard'
   );
 
-  const extraSrc = readProjectFile('src/components/adult/AdultExtraScreens.tsx');
+  const homeDashSrc = readProjectFile('src/components/adult/AdultHomeDashboard.tsx');
+  const learnHubSrc = readProjectFile('src/components/adult/LearnHubOverview.tsx');
+  const combinedIaSrc = `${homeDashSrc}\n${learnHubSrc}`;
   assert.ok(
-    extraSrc.includes('Prophets Family Tree') &&
-      extraSrc.includes('New Muslim Pathway') &&
-      extraSrc.includes('Friday (Jummah) Hub') &&
-      extraSrc.includes('Car Drive Mode') &&
-      extraSrc.includes('Islamic Reminder Cards'),
-    'Adult More Hub must expose all 5 Special Learning Modules'
+    combinedIaSrc.includes('Prophets Family Tree') &&
+      combinedIaSrc.includes('New Muslim Pathway') &&
+      combinedIaSrc.includes('Friday (Jummah) Hub') &&
+      combinedIaSrc.includes('Car Drive') &&
+      combinedIaSrc.includes('Reminder Cards'),
+    'Adult Home Companions and Learn Hub must expose all 5 Special Learning Modules cleanly'
   );
 
   const kidsSrc = readProjectFile('src/components/kids/KidsWorldView.tsx');

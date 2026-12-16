@@ -8,11 +8,14 @@ import {
   CheckCircle2,
   Compass,
   Download,
+  Droplets,
+  Gift,
   Heart,
   Home,
   Loader2,
   Lock,
   Mic,
+  Moon,
   MoreHorizontal,
   Pause,
   Play,
@@ -31,6 +34,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useIlmizo, useTranslation } from '../../context/IlmizoContext';
+import { getDeepUiCopy } from '../../services/deepUiLocalization';
 import { ALL_114_SURAHS, BUNDLED_SURAH_AYAHS, getSurahPayload } from '../../data/quranData';
 import {
   canMarkKidsSurahCompleted,
@@ -61,6 +65,11 @@ import {
   supportsArabicSpeechRecognition,
   VoiceActivityAssessment,
 } from '../../engines/kidsLearningEngines';
+import {
+  playKidsSalahStepHumanAudio,
+  playKidsStudioHumanNarration,
+  playStudioArabicPhraseWithoutRobotTts,
+} from '../../services/realHumanArabicAudioService';
 import { audioManager, useAudioManager } from '../../services/audioManager';
 import { AyahItem } from '../../types/ilmizo';
 import { InteractiveTajweedAyahView } from '../adult/Phase7To11Widgets';
@@ -70,11 +79,46 @@ import {
 } from '../../services/humanDuaAndQaidaAudio';
 import { NooraniQaidaCourseView } from './NooraniQaidaCourseView';
 import { DailyTarbiyahPlanCard } from './DailyTarbiyahPlanCard';
+import { GuidedTenMinQuestModal } from './GuidedTenMinQuestModal';
+import { LiveWuduSalahBuddyModal } from './LiveWuduSalahBuddyModal';
+import {
+  CelebrationIntensity,
+  QuestStarsShowerCelebration,
+} from './QuestStarsShowerCelebration';
+import { PersonalizedHeroStoryModal } from './PersonalizedHeroStoryModal';
+import { SafeKidsAskIslamModal } from './SafeKidsAskIslamModal';
+import { MadrasahHifzCheckinModal } from './MadrasahHifzCheckinModal';
+import { SALAH_POSTURE_META, SalahPostureGuide } from './SalahPostureGuide';
+import { getActiveMadrasahAssignmentForChild } from '../../services/tarbiyahPlusEngine';
 import { QuranGardenView } from './QuranGardenView';
+import { KidsNames99Screen } from './KidsNames99Screen';
+import { loadKidsLearnedNames99 } from '../../data/asmaUlHusna3DDeck';
+import {
+  getNextTargetRewardForChild,
+  requestRewardRedemption,
+} from '../../services/parentRewardsEngine';
+import {
+  computeFamilyBarakahStreak,
+  getLatestParentBlessingForChild,
+  getLocalDateKeyForBarakah,
+  getTodaysFamilyChallenge,
+  isAdultFamilyBarakahDone,
+  isChildFamilyBarakahDone,
+  loadFamilyBarakahState,
+  markChildFamilyBarakahDone,
+  markParentBlessingSeen,
+  PARENT_BLESSING_UPDATED_EVENT,
+  ParentBlessingNote,
+} from '../../services/familyBarakahEngine';
 import { SleepTimerSheet, SleepTimerTriggerButton } from '../shared/SleepTimerSheet';
 import { FamilyPlusPaywallModal } from '../shared/FamilyPlusPaywallModal';
 import { CelebrationBurst } from '../shared/CelebrationBurst';
 import { LivingMascot, inferAmbientMascotState } from '../shared/LivingMascot';
+import {
+  triggerAdventureMilestoneHaptic,
+  triggerQuizCorrectHaptic,
+  triggerSelectionHaptic,
+} from '../../services/hapticsService';
 import {
   getSpeechLangForUiLanguage,
   getStoryCoverArtwork,
@@ -122,6 +166,9 @@ import {
   storyAudioPrefetchManager,
 } from '../../services/storyAudioPrefetchService';
 import { getLocalDateKeyWithOffset } from '../../engines/adultLearningEngines';
+import { ArabicWordAdventureView } from './arabic-adventure/ArabicWordAdventureView';
+import { ARABIC_ADVENTURE_HERO_IMAGE } from './arabic-adventure/arabicAdventureMedia';
+import { computeArabicAdventureStats } from '../../services/arabicWordAdventureStore';
 
 export { normalizeSurahCertificateTitle, getChildCertificateAchievements };
 
@@ -142,6 +189,7 @@ export const KidsWorldView: React.FC = () => {
     activeChild,
     childrenProfiles,
     setActiveChildId,
+    updateChildProfile,
     completeKidsQuestStep,
     completeKidsStory,
     addNeedsPracticeItem,
@@ -149,6 +197,7 @@ export const KidsWorldView: React.FC = () => {
     submitKidsGoodDeed,
     recordQuizAttempt,
     learningEvents,
+    logLearningEvent,
     isAudioMuted,
     toggleAudioMute,
     registerSubScreenBackHandler,
@@ -164,7 +213,8 @@ export const KidsWorldView: React.FC = () => {
   } = useIlmizo();
 
   const audioState = useAudioManager();
-  const { t, resolveText, isRTL } = useTranslation();
+  const { t, resolveText, isRTL, language } = useTranslation();
+  const kidsNavUi = getDeepUiCopy(language);
 
   const {
     feedback: kidsSwipeFeedback,
@@ -177,6 +227,39 @@ export const KidsWorldView: React.FC = () => {
   });
 
   const [kidsToast, setKidsToast] = useState<string | null>(null);
+  const [guidedQuestOpen, setGuidedQuestOpen] = useState(false);
+  const [liveBuddyModal, setLiveBuddyModal] = useState<{
+    open: boolean;
+    mode: 'wudu' | 'salah';
+  }>({ open: false, mode: 'salah' });
+  const [latestParentBlessing, setLatestParentBlessing] = useState<ParentBlessingNote | null>(() =>
+    getLatestParentBlessingForChild(activeChild.id)
+  );
+  const [rewardRefreshNonce, setRewardRefreshNonce] = useState(0);
+  const [showRewardsPanel, setShowRewardsPanel] = useState(false);
+  const [littleExplorerMode, setLittleExplorerMode] = useState<boolean>(
+    () => activeChild.age <= 7
+  );
+  const [showMoreExplorerActivities, setShowMoreExplorerActivities] = useState(false);
+  const [arabicInitialSubScreen, setArabicInitialSubScreen] = useState<'home' | 'stickers'>('home');
+
+  useEffect(() => {
+    setLittleExplorerMode(activeChild.age <= 7);
+    setShowMoreExplorerActivities(false);
+  }, [activeChild.id, activeChild.age]);
+
+  useEffect(() => {
+    const syncBlessing = () => {
+      setLatestParentBlessing(getLatestParentBlessingForChild(activeChild.id));
+    };
+    syncBlessing();
+    window.addEventListener(PARENT_BLESSING_UPDATED_EVENT, syncBlessing);
+    window.addEventListener('storage', syncBlessing);
+    return () => {
+      window.removeEventListener(PARENT_BLESSING_UPDATED_EVENT, syncBlessing);
+      window.removeEventListener('storage', syncBlessing);
+    };
+  }, [activeChild.id]);
   const showKidsToast = (msg: string) => {
     setKidsToast(msg);
     window.setTimeout(() => {
@@ -243,12 +326,17 @@ export const KidsWorldView: React.FC = () => {
 
   // Screen 5: Duas Learning state
   const [kidsDuaIdx, setKidsDuaIdx] = useState(0);
+  const [duaSituationFilter, setDuaSituationFilter] = useState<
+    'All' | 'Morning' | 'Eating' | 'Sleeping' | 'Masjid' | 'Home'
+  >('All');
+  const [duaPracticeCountById, setDuaPracticeCountById] = useState<Record<string, number>>({});
   const [duaPracticeMode, setDuaPracticeMode] = useState<'card' | 'quiz' | 'use_it'>('card');
   const [duaQuizPicked, setDuaQuizPicked] = useState<number | null>(null);
 
   // Screen 6: Salah Learning state
   const [salahStepIdx, setSalahStepIdx] = useState(0);
   const [salahQuizPicked, setSalahQuizPicked] = useState<number | null>(null);
+  const [salahSlowVoice, setSalahSlowVoice] = useState<boolean>(true);
 
   // Screen 7: Stories state
   const [storyCat, setStoryCat] = useState<
@@ -291,6 +379,10 @@ export const KidsWorldView: React.FC = () => {
     title: string;
     subtitle: string;
   }>({ visible: false, title: '', subtitle: '' });
+  const [heroStoryModalOpen, setHeroStoryModalOpen] = useState(false);
+  const [askIslamModalOpen, setAskIslamModalOpen] = useState(false);
+  const [madrasahHifzModalOpen, setMadrasahHifzModalOpen] = useState(false);
+  const [madrasahNonce, setMadrasahNonce] = useState(0);
   const storyNarrationTokenRef = useRef<number>(0);
   const [customStoryVoiceUrl, setCustomStoryVoiceUrl] = useState<string | null>(null);
   const [customStoryVoiceDuration, setCustomStoryVoiceDuration] = useState<number>(0);
@@ -442,8 +534,177 @@ export const KidsWorldView: React.FC = () => {
     setKidsPaywallOpen(true);
   };
 
-  // Screen 8: Adventure Map selected island preview
+  // Screen 8: Adventure Map selected island preview & milestone haptic tracking
   const [selectedIslandNum, setSelectedIslandNum] = useState<number | null>(null);
+  const [celebratedIslandNums, setCelebratedIslandNums] = useState<number[]>([]);
+  const prevAdventureMilestonesRef = useRef<{
+    childId: string;
+    completedCount: number;
+    unlockedCount: number;
+    unlockedNode: number;
+  } | null>(null);
+
+  // Compute Adventure Map milestone progress for activeChild and fire subtle haptic on newly completed/unlocked milestones
+  useEffect(() => {
+    const completedStepTotal = Object.values(activeChild.questStepsCompleted).filter(Boolean).length;
+    const completedStoryCount = activeChild.completedStoryIds?.length || 0;
+    const completedFlags = [
+      completedStepTotal >= 1 || activeChild.questStepsCompleted.family, // Island 1: Ilmizo Home
+      activeChild.questStepsCompleted.quran || activeChild.completedSurahs.length > 0, // Island 2: Quran Valley
+      activeChild.questStepsCompleted.dua, // Island 3: Dua Garden
+      activeChild.stars >= 5 && activeChild.questStepsCompleted.salah, // Island 5: Salah Garden
+      activeChild.stars >= 10 && completedStoryCount > 0, // Island 7: Story Village
+      activeChild.stars >= 15, // Island 8: Stars & Night Journey
+    ];
+    const completedCount = completedFlags.filter(Boolean).length;
+    const unlockedCount = [0, 0, 0, 5, 10, 15].filter((req) => activeChild.stars >= req).length;
+    const unlockedNode = activeChild.unlockedAdventureNode || 1;
+
+    const prev = prevAdventureMilestonesRef.current;
+    if (prev && prev.childId === activeChild.id) {
+      if (
+        completedCount > prev.completedCount ||
+        unlockedCount > prev.unlockedCount ||
+        unlockedNode > prev.unlockedNode
+      ) {
+        void triggerAdventureMilestoneHaptic();
+      }
+    }
+    prevAdventureMilestonesRef.current = {
+      childId: activeChild.id,
+      completedCount,
+      unlockedCount,
+      unlockedNode,
+    };
+  }, [
+    activeChild.id,
+    activeChild.stars,
+    activeChild.unlockedAdventureNode,
+    activeChild.questStepsCompleted.quran,
+    activeChild.questStepsCompleted.dua,
+    activeChild.questStepsCompleted.quiz,
+    activeChild.questStepsCompleted.salah,
+    activeChild.questStepsCompleted.family,
+    activeChild.completedSurahs.length,
+    activeChild.completedStoryIds?.length,
+  ]);
+
+  // Framer Motion Confetti & Stars Shower state for Kids quest completions
+  const [questShower, setQuestShower] = useState<{
+    visible: boolean;
+    burstId: number;
+    intensity: CelebrationIntensity;
+    overlayOnly: boolean;
+    title: string;
+    subtitle: string;
+    starsEarned?: number;
+  }>({
+    visible: false,
+    burstId: 0,
+    intensity: 'step',
+    overlayOnly: false,
+    title: '',
+    subtitle: '',
+  });
+  const lastQuestShowerAtRef = useRef<number>(0);
+
+  const triggerQuestShower = React.useCallback(
+    (opts: {
+      intensity: CelebrationIntensity;
+      overlayOnly?: boolean;
+      title?: string;
+      subtitle?: string;
+      starsEarned?: number;
+      chime?: 'star' | 'lesson_complete';
+      force?: boolean;
+    }) => {
+      const now = Date.now();
+      if (!opts.force && now - lastQuestShowerAtRef.current < 550) return;
+      lastQuestShowerAtRef.current = now;
+      playGentleCelebrationChime(
+        opts.chime ?? (opts.intensity === 'grand' ? 'lesson_complete' : 'star')
+      );
+      void triggerAdventureMilestoneHaptic();
+      setQuestShower((prev) => ({
+        visible: true,
+        burstId: prev.burstId + 1,
+        intensity: opts.intensity,
+        overlayOnly: Boolean(opts.overlayOnly),
+        title: opts.title ?? `MashaAllah, ${activeChild.name}!`,
+        subtitle: opts.subtitle ?? 'Quest completed! Keep shining!',
+        starsEarned: opts.starsEarned,
+      }));
+    },
+    [activeChild.name]
+  );
+
+  // Detect any newly completed Daily Quest step for activeChild and shower confetti & stars
+  const prevQuestStepsRef = useRef<{
+    childId: string;
+    steps: typeof activeChild.questStepsCompleted;
+  } | null>(null);
+
+  useEffect(() => {
+    const currentSteps = activeChild.questStepsCompleted;
+    const prev = prevQuestStepsRef.current;
+
+    if (prev && prev.childId === activeChild.id && !guidedQuestOpen) {
+      const stepLabels: Record<keyof typeof currentSteps, string> = {
+        quran: 'Quran Time',
+        dua: 'Sunnah Dua',
+        quiz: 'Daily Quiz',
+        salah: 'Salah Practice',
+        family: 'Family Good Deed',
+      };
+      const newlyCompleted = (
+        Object.keys(stepLabels) as Array<keyof typeof currentSteps>
+      ).filter((key) => currentSteps[key] && !prev.steps[key]);
+
+      if (newlyCompleted.length > 0) {
+        const totalDone = Object.values(currentSteps).filter(Boolean).length;
+        const isAllComplete = totalDone >= 5;
+        const label = stepLabels[newlyCompleted[0]];
+        triggerQuestShower({
+          intensity: isAllComplete ? 'grand' : 'step',
+          overlayOnly: kidsRoute === 'mission_complete',
+          title: isAllComplete
+            ? `All 5 Quests Complete, ${activeChild.name}!`
+            : `MashaAllah, ${activeChild.name}!`,
+          subtitle: isAllComplete
+            ? 'You finished Today’s full Tarbiyah Mission!'
+            : `${label} Quest Complete!`,
+          starsEarned: isAllComplete ? 25 : 5,
+          chime: isAllComplete ? 'lesson_complete' : 'star',
+        });
+      }
+    }
+
+    prevQuestStepsRef.current = {
+      childId: activeChild.id,
+      steps: { ...currentSteps },
+    };
+  }, [
+    activeChild.id,
+    activeChild.name,
+    activeChild.questStepsCompleted.quran,
+    activeChild.questStepsCompleted.dua,
+    activeChild.questStepsCompleted.quiz,
+    activeChild.questStepsCompleted.salah,
+    activeChild.questStepsCompleted.family,
+    guidedQuestOpen,
+    kidsRoute,
+    triggerQuestShower,
+  ]);
+
+  // Launch a Grand Confetti & Stars Shower whenever a child arrives on Mission Complete
+  useEffect(() => {
+    if (kidsRoute !== 'mission_complete') return;
+    triggerQuestShower({
+      intensity: 'grand',
+      overlayOnly: true,
+      chime: 'lesson_complete',
+    });
+  }, [kidsRoute, triggerQuestShower]);
 
   // Screen 9: Daily Quiz state
   const [quizQIdx, setQuizQIdx] = useState(0);
@@ -573,18 +834,18 @@ export const KidsWorldView: React.FC = () => {
       audioManager.playAudioUrl({
         id: trackId || `kids-arabic-${kidsSurahNum}-${kidsAyahIdx}`,
         url: audioUrl,
-        fallbackText: text,
-        fallbackLang: 'ar-SA',
+        allowTtsFallback: false,
         rate: playbackSpeed,
+        onError: (err) => showKidsToast(err),
       });
       return;
     }
 
-    audioManager.speakText({
-      id: trackId || `kids-arabic-tts-${text.slice(0, 16)}`,
-      text,
-      lang: 'ar-SA',
+    void playStudioArabicPhraseWithoutRobotTts({
+      trackId: trackId || `kids-arabic-studio-${text.slice(0, 16)}`,
+      arabicText: text,
       rate: playbackSpeed,
+      onStatus: showKidsToast,
     });
   };
 
@@ -660,11 +921,16 @@ export const KidsWorldView: React.FC = () => {
       showKidsToast('Sound is muted. Tap Sound to unmute.');
       return;
     }
-    audioManager.speakText({
-      id: trackId || `kids-en-${text.slice(0, 20)}`,
+    const cleanId = trackId || `kids-en-${text.slice(0, 20)}`;
+    void playKidsStudioHumanNarration({
+      trackId: cleanId,
+      storyId: cleanId,
+      pageIndex: 0,
       text,
-      lang: 'en-US',
-      rate: 0.95,
+      language: 'en',
+      voiceStyle: 'teacher',
+      rate: 0.96,
+      onStatus: showKidsToast,
     });
   };
 
@@ -899,297 +1165,1084 @@ export const KidsWorldView: React.FC = () => {
 
   const renderKidsScreen = () => {
     switch (kidsRoute) {
-      case 'kids_home':
-        return (
-          <div className="pb-20 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 1: Full-bleed 3D Garden Hero Banner with Ayaan on Right matching Reference */}
-            <div className="relative overflow-hidden rounded-b-[32px] bg-[#0F3826] text-white shadow-lg h-56">
-              <img
-                src="/assets/illustrations/kids_home_banner.webp"
-                alt="Ayaan in Islamic Garden"
-                decoding="async"
-                className="absolute inset-0 w-full h-full object-cover object-center"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#0A2E1D]/90 via-[#0F3826]/45 to-transparent" />
-              <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/50 to-transparent" />
+      case 'kids_home': {
+        void rewardRefreshNonce;
+        const qaidaCompletedCount = (activeChild.completedQaidaLessonIds || []).length;
+        const todayBarakahKey = getLocalDateKeyForBarakah();
+        const barakahState = loadFamilyBarakahState();
+        const parentWaitingOnChild =
+          isAdultFamilyBarakahDone(barakahState, todayBarakahKey) &&
+          !isChildFamilyBarakahDone(barakahState, activeChild.id, todayBarakahKey);
+        const todaysSharedChallenge = getTodaysFamilyChallenge(todayBarakahKey);
 
-              <div className="relative z-10 h-full flex flex-col justify-between pb-6">
+        const dailyPlan = buildDailyTarbiyahPlan({
+          child: activeChild,
+          language: user.language,
+          dateKey: getLocalDateKeyWithOffset(0, new Date()),
+          hasFamilyPlus: isFamilyPlusActive(user),
+        });
+        const nextPlanStep = dailyPlan.steps.find((s) => !s.completed);
+        const nextLessonTitle = nextPlanStep ? nextPlanStep.title : 'The 5 Pillars of Islam';
+
+        // Real live journey ring: tracks completed daily + Qaida milestones out of 7
+        const journeyTotal = 7;
+        const journeyCompleted = Math.min(
+          journeyTotal,
+          Math.max(completedStepsCount, qaidaCompletedCount + completedStepsCount)
+        );
+        const ringRadius = 32;
+        const ringCircumference = 2 * Math.PI * ringRadius;
+        const ringProgress = Math.max(0.08, journeyCompleted / journeyTotal);
+        const ringDashOffset = ringCircumference * (1 - ringProgress);
+
+        const nextReward = getNextTargetRewardForChild(activeChild.id, activeChild.stars);
+        const isRewardPendingApproval = nextReward?.reward.status === 'requested';
+
+        const avatarSrc =
+          activeChild.avatar === 'Ayla'
+            ? '/assets/illustrations/avatar_ayla_3d.webp'
+            : activeChild.avatar === 'Mizo'
+            ? '/assets/illustrations/avatar_mizo_3d.webp'
+            : '/assets/illustrations/avatar_ayaan_3d.webp';
+
+        const heroBannerSrc =
+          activeChild.avatar === 'Ayla'
+            ? '/assets/illustrations/kids_ref_hero_ayla.webp'
+            : '/assets/illustrations/kids_ref_hero_ayaan.webp';
+
+        const quickTiles = [
+          {
+            id: 'qaida',
+            label: 'Qaida',
+            line1: 'Quran',
+            line2: 'For Kids',
+            route: 'quran_learning' as const,
+            img: '/assets/illustrations/kids_ref_icon_quran.webp',
+          },
+          {
+            id: 'stories',
+            label: 'Stories',
+            line1: 'Islamic',
+            line2: 'Stories',
+            route: 'stories' as const,
+            img: '/assets/illustrations/kids_ref_icon_stories.webp',
+          },
+          {
+            id: 'kids_duas',
+            label: 'Kids Duas',
+            line1: 'Duas &',
+            line2: 'Adhkar',
+            route: 'duas_learning' as const,
+            img: '/assets/illustrations/kids_ref_icon_duas.webp',
+          },
+          {
+            id: 'fun_games',
+            label: 'Fun Games',
+            line1: 'Fun',
+            line2: 'Games',
+            route: 'daily_quiz' as const,
+            img: '/assets/illustrations/kids_ref_icon_games.webp',
+          },
+        ];
+
+        return (
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* 1. FULL-BLEED 3D GARDEN HERO WITH DYNAMIC AYAAN/AYLA, BRAND WORDMARK & SCALLOPED SPEECH BUBBLE */}
+            <div className="relative overflow-hidden bg-[#1D6B42] min-h-[272px] sm:min-h-[304px]">
+              <img
+                src={heroBannerSrc}
+                alt={`${activeChild.name} holding Holy Quran in sunny Islamic garden`}
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover object-[78%_20%] select-none pointer-events-none"
+              />
+              {/* Soft directional readability veil ONLY on top-left sky so Ayaan & Mosque stay vivid */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(125deg, rgba(8,46,27,0.48) 0%, rgba(8,46,27,0.16) 44%, rgba(8,46,27,0.0) 70%)',
+                }}
+              />
+
+              <div className="relative z-10 flex flex-col justify-between min-h-[272px] sm:min-h-[304px] pb-11">
                 <MobileStatusBar light />
 
-                <div className="px-4 flex items-start justify-between">
-                  <div className="max-w-[70%] space-y-1">
-                    <div className="flex items-center gap-2.5">
-                      <LivingMascot
-                        character={activeChild.avatar}
-                        state={
-                          completedStepsCount >= 5
-                            ? 'celebrating'
-                            : inferAmbientMascotState()
-                        }
-                        size="sm"
-                      />
-                      <div>
-                        <p className="text-[11px] font-extrabold text-amber-200 drop-shadow-xs">
-                          {t('greeting')},
-                        </p>
-                        <h1 className="text-2xl font-extrabold tracking-tight leading-none drop-shadow-sm">
-                          {activeChild.name}!
-                        </h1>
-                      </div>
+                {/* Top Brand Wordmark + Avatar & Quick Adult Switch */}
+                <div className="px-4 pt-1 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="inline-flex items-baseline gap-1.5 leading-none select-none">
+                      <span className="relative text-[27px] sm:text-[31px] font-black tracking-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
+                        Ilmizo
+                        <Star
+                          aria-hidden="true"
+                          className="w-3.5 h-3.5 text-[#FDE047] fill-[#FACC15] absolute -top-1.5 left-[29px] sm:left-[33px] drop-shadow-xs"
+                        />
+                      </span>
+                      <span className="relative text-[27px] sm:text-[31px] font-black tracking-tight text-[#FACC15] drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
+                        Kids
+                        <Star
+                          aria-hidden="true"
+                          className="w-3 h-3 text-[#FEF08A] fill-[#FDE047] absolute -top-1 left-[17px] sm:left-[19px] drop-shadow-xs"
+                        />
+                      </span>
                     </div>
-                    <p className="text-xs font-bold text-white/95 pt-1 drop-shadow-xs">
-                      {t('ready_for_adventure')}
+                    <p className="text-xs sm:text-[13px] font-extrabold text-white/95 tracking-wide drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] mt-0.5">
+                      Learn · Play · Grow
                     </p>
-
-                    {childrenProfiles.length > 1 && (
-                      <div className="flex items-center gap-1 pt-1 flex-wrap">
-                        {childrenProfiles.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => setActiveChildId(c.id)}
-                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold transition ${
-                              c.id === activeChild.id
-                                ? 'bg-amber-400 text-emerald-950 shadow-2xs'
-                                : 'bg-black/40 text-white'
-                            }`}
-                          >
-                            {c.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
 
-                  {/* Top-Right Controls: Star Counter + Adult/Parent Switch */}
-                  <div className="flex items-center gap-1.5">
+                  {/* Right: Subtle Adult Mode Switch + Circular 3D Child Avatar */}
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setKidsRoute('badges')}
-                      aria-label={`${activeChild.stars} Stars earned`}
-                      className="min-h-[40px] px-3 py-1 rounded-2xl bg-black/45 border border-amber-300/60 backdrop-blur-xs flex items-center gap-1 text-amber-300 text-xs font-extrabold tabular-nums active:scale-95 transition"
-                    >
-                      <Star className="w-3.5 h-3.5 fill-current" />
-                      <span>{activeChild.stars}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMode('parent')}
-                      aria-label="Open Parent Hub"
-                      title="Parent Hub"
-                      className="min-w-[40px] min-h-[40px] rounded-2xl bg-black/45 border border-white/25 backdrop-blur-xs flex items-center justify-center text-white hover:bg-black/60 active:scale-95 transition"
-                    >
-                      <Lock className="w-4 h-4 text-amber-200" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMode('adult')}
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setMode('adult');
+                      }}
                       aria-label="Switch to Adult Mode"
                       title="Switch to Adult Mode"
-                      className="min-h-[40px] px-2.5 rounded-2xl bg-black/45 border border-white/25 backdrop-blur-xs text-[11px] font-extrabold text-emerald-100 hover:bg-black/60 active:scale-95 transition"
+                      className="min-h-[38px] px-3 rounded-full bg-black/35 border border-white/35 backdrop-blur-xs text-xs font-extrabold text-white hover:bg-black/50 active:scale-95 transition"
                     >
                       Adult
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        if (childrenProfiles.length > 1) {
+                          const curIdx = childrenProfiles.findIndex((c) => c.id === activeChild.id);
+                          const nextChild =
+                            childrenProfiles[(curIdx + 1) % childrenProfiles.length];
+                          if (nextChild) {
+                            setActiveChildId(nextChild.id);
+                            showKidsToast(`Switched to ${nextChild.name}`);
+                          }
+                        } else {
+                          setKidsRoute('badges');
+                        }
+                      }}
+                      aria-label={
+                        childrenProfiles.length > 1
+                          ? `Switch child profile (current: ${activeChild.name})`
+                          : `${activeChild.name} Profile & Badges`
+                      }
+                      className="w-12 h-12 rounded-full border-[2.5px] border-white ring-2 ring-[#22C55E]/80 shadow-[0_4px_12px_rgba(0,0,0,0.3)] overflow-hidden bg-[#FDFBF0] active:scale-95 transition shrink-0"
+                    >
+                      <img
+                        src={avatarSrc}
+                        alt={activeChild.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Scalloped Islamic Cream Speech Bubble (Left Side — Zero Overlap with Ayaan!) */}
+                <div className="px-4 mt-4">
+                  <div className="relative max-w-[58%] min-[390px]:max-w-[55%] sm:max-w-[48%]">
+                    {/* Right-pointing bubble tail toward Ayaan */}
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rotate-45 rounded-[4px] bg-[#FDFBF2] dark:bg-[#0D281D] border-t border-r border-[#1F6A3B]/25 dark:border-emerald-500/40"
+                    />
+                    <div className="relative rounded-[24px] bg-[#FDFBF2]/96 dark:bg-[#0D281D]/95 border-2 border-[#236B3D]/30 dark:border-emerald-500/45 shadow-[0_8px_22px_rgba(12,48,26,0.22)] px-3.5 py-3 overflow-hidden">
+                      {/* Decorative Emerald Scalloped Islamic Corner Accents */}
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-2.5 -left-2.5 w-6 h-6 rounded-full bg-[#1C6E3B]/85 dark:bg-emerald-500/60"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#1C6E3B]/85 dark:bg-emerald-500/60"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute -bottom-2.5 -left-2.5 w-6 h-6 rounded-full bg-[#1C6E3B]/85 dark:bg-emerald-500/60"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#1C6E3B]/85 dark:bg-emerald-500/60"
+                      />
+
+                      <div className="relative z-10">
+                        <p className="text-[13px] sm:text-sm font-extrabold text-[#14532D] dark:text-emerald-200 leading-tight">
+                          Assalamu Alaikum,
+                        </p>
+                        <h1 className="text-[22px] sm:text-[26px] font-black text-[#0F4C28] dark:text-amber-300 tracking-tight leading-tight mt-0.5 flex items-center gap-1.5">
+                          <span className="truncate">{activeChild.name}!</span>
+                          <span aria-hidden="true" className="text-xl shrink-0">
+                            👋
+                          </span>
+                        </h1>
+                        <p className="text-[11px] sm:text-xs font-bold text-[#1F4A33] dark:text-emerald-100/90 leading-snug mt-1">
+                          Let’s learn something beautiful today!{' '}
+                          <span aria-hidden="true" className="text-[#16A34A]">
+                            💚
+                          </span>
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="px-4 -mt-5 relative z-20 space-y-4">
-              {/* Primary Single-Focus Hero: Adaptive Daily 10-Minute Tarbiyah Plan */}
-              <DailyTarbiyahPlanCard
-                plan={buildDailyTarbiyahPlan({
-                  child: activeChild,
-                  language: user.language,
-                  dateKey: getLocalDateKeyWithOffset(0, new Date()),
-                  hasFamilyPlus: isFamilyPlusActive(user),
-                })}
-                onLaunchStep={(step) => {
-                  if (step.targetRoute === 'stories' && step.recommendedItemId) {
-                    setActiveStoryId(step.recommendedItemId);
-                    setStoryPageIdx(0);
-                    setStoryChoicePicked(null);
-                    setStoryQuizPicked(null);
-                    setStoryMoralChecked(false);
-                  }
-                  setKidsRoute(step.targetRoute);
-                }}
-              />
+            {/* MAIN WARM IVORY / DEEP FOREST BODY */}
+            <div className="px-3.5 sm:px-4 -mt-6 relative z-20 space-y-3.5 max-w-2xl mx-auto">
+              {/* 2. FLOATING "YOUR LEARNING JOURNEY" CARD */}
+              <section
+                aria-label="Your Learning Journey"
+                className="rounded-[26px] bg-gradient-to-b from-[#FFFFFF] via-[#FFFDF7] to-[#FAF3E1] dark:from-[#0F2A1E] dark:via-[#0D2419] dark:to-[#0A1E15] border border-[#EDE3C9] dark:border-emerald-800/60 shadow-[0_10px_26px_rgba(18,52,32,0.10)] dark:shadow-none p-3.5 sm:p-4 overflow-hidden"
+              >
+                {/* Header Row: Star + Title + Mint View Progress Pill */}
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Star
+                      aria-hidden="true"
+                      className="w-6 h-6 text-[#F59E0B] fill-[#FACC15] shrink-0 drop-shadow-2xs"
+                    />
+                    <h2 className="text-[16px] sm:text-[18px] font-black text-[#0F3D23] dark:text-white tracking-tight truncate">
+                      Your Learning Journey
+                    </h2>
+                  </div>
 
-              {/* Visual Interactive Quran Garden Entry & Expandable Garden Dome */}
-              {showQuranGarden ? (
-                <QuranGardenView
-                  child={activeChild}
-                  completedStoryCount={activeChild.completedStoryIds?.length || 0}
-                  practicedSurahCount={Object.keys(practicedAyahsBySurah).length}
-                  qaidaCompletedCount={activeChild.completedQaidaLessonIds?.length || 0}
-                  onClose={() => setShowQuranGarden(false)}
-                  onOpenQuran={() => {
-                    setShowQuranGarden(false);
-                    setKidsRoute('quran_learning');
-                  }}
-                />
-              ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setKidsRoute('kids_progress');
+                    }}
+                    className="min-h-[36px] px-3 rounded-full bg-[#E3F5DE] dark:bg-emerald-900/65 hover:brightness-95 border border-[#BCE3B2] dark:border-emerald-700/50 text-[#14532D] dark:text-emerald-200 text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+                  >
+                    <span>View Progress</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                </div>
+
+                {/* Balanced 3-Column Body: Ring | Next Lesson + CTA | Mosque Artwork (Zero Overlap) */}
+                <div className="flex items-center gap-2.5 sm:gap-3.5">
+                  {/* Left: Circular Progress Ring */}
+                  <div className="relative w-[78px] h-[78px] sm:w-[86px] sm:h-[86px] shrink-0 flex items-center justify-center">
+                    <svg
+                      viewBox="0 0 80 80"
+                      className="w-full h-full -rotate-90"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="40"
+                        cy="40"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="6.5"
+                        className="text-[#C7E6C1] dark:text-emerald-950"
+                      />
+                      <circle
+                        cx="40"
+                        cy="40"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="6.5"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringDashOffset}
+                        className="text-[#146C3B] dark:text-emerald-400 transition-all duration-500"
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <Star
+                        aria-hidden="true"
+                        className="w-5 h-5 text-[#F59E0B] fill-[#FACC15] mb-0.5"
+                      />
+                      <span className="text-[14px] sm:text-[15px] font-black text-[#0F291E] dark:text-white leading-none tabular-nums">
+                        {journeyCompleted}/{journeyTotal}
+                      </span>
+                      <span className="text-[11px] font-bold text-[#3D594A] dark:text-emerald-200/80 leading-tight">
+                        Lessons
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Subtle Vertical Gold Hairline */}
+                  <div
+                    aria-hidden="true"
+                    className="w-px self-stretch my-1 bg-[#E5D7AE] dark:bg-emerald-800/70 shrink-0"
+                  />
+
+                  {/* Middle: Next Lesson + Bold Emerald Continue Learning Pill */}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-[#4B6658] dark:text-emerald-200/80 leading-tight">
+                      Next Lesson
+                    </p>
+                    <p className="text-[14px] sm:text-[16px] font-black text-[#0F291E] dark:text-white leading-snug mt-0.5 line-clamp-2">
+                      {nextLessonTitle}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setGuidedQuestOpen(true);
+                      }}
+                      className="mt-2.5 min-h-[42px] px-3.5 sm:px-4 rounded-full bg-gradient-to-b from-[#166534] to-[#0D4625] hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[0_4px_12px_rgba(13,70,37,0.28)] active:scale-95 transition whitespace-nowrap"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current text-[#FEF08A] shrink-0" />
+                      <span>Continue Learning</span>
+                    </button>
+                  </div>
+
+                  {/* Right: Dedicated Mosque Artwork Area (Never Overlaps Text!) */}
+                  <div className="hidden min-[375px]:block w-[74px] sm:w-[96px] h-[84px] sm:h-[96px] shrink-0 rounded-2xl overflow-hidden self-end">
+                    <img
+                      src="/assets/illustrations/kids_ref_mosque.webp"
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover object-bottom mix-blend-multiply dark:mix-blend-normal"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Optional Live Parent Family Barakah Invite (Only Appears When Parent Checked Off Today!) */}
+              {parentWaitingOnChild && (
                 <button
                   type="button"
-                  onClick={() => setShowQuranGarden(true)}
-                  className="w-full min-h-[68px] rounded-3xl bg-gradient-to-r from-[#14532D] to-[#1E6B3A] text-white p-4 shadow-xs flex items-center justify-between gap-3 text-left active:scale-[0.99] transition"
+                  onClick={() => {
+                    void triggerSelectionHaptic();
+                    setSelectedFamilyIdx(0);
+                    setKidsRoute('family_challenge');
+                  }}
+                  className="w-full rounded-[20px] bg-gradient-to-r from-[#E6F8E1] to-[#D4F2CD] dark:from-emerald-950/80 dark:to-emerald-900/60 border border-[#9CD991] dark:border-emerald-600/50 px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 shadow-2xs active:scale-[0.99] transition"
                 >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-amber-300">Interactive Visual Garden</p>
-                    <p className="text-sm font-extrabold truncate">
-                      Visit {activeChild.name}’s Quran Garden
-                    </p>
-                    <p className="text-xs text-emerald-100/85 truncate">
-                      {activeChild.stars} Jannah Stars growing trees, flowers & golden lanterns
-                    </p>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#14532D] text-amber-300 flex items-center justify-center shrink-0">
+                      <Users className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#14532D] dark:text-emerald-200">
+                        Mom/Dad finished Today’s Family Sunnah!
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#2E563B] dark:text-emerald-100/85 truncate">
+                        {todaysSharedChallenge.title} · Tap to finish together
+                      </p>
+                    </div>
                   </div>
-                  <span className="min-h-[40px] px-3.5 rounded-2xl bg-amber-400 text-emerald-950 text-xs font-extrabold flex items-center shrink-0">
-                    Open Garden
-                  </span>
+                  <ArrowRight className="w-4 h-4 text-[#14532D] dark:text-emerald-200 shrink-0" />
                 </button>
               )}
 
-              {/* Compact Calm Companion Strip (Quest Progress + Practice/Good Deed) */}
-              <div className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 shadow-2xs flex items-center justify-between gap-3">
-                <LivingMascot
-                  character="Mizo"
-                  state={unresolvedPracticeItems.length > 0 ? 'encouraging' : 'happy'}
-                  size="sm"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-extrabold text-[#14532D] dark:text-emerald-300 tabular-nums">
-                    {t('todays_mission')}: {completedStepsCount}/5 Done
-                  </p>
-                  <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                    {unresolvedPracticeItems.length > 0
-                      ? `${unresolvedPracticeItems.length} gentle review item(s) waiting`
-                      : 'Tap to open Today’s Quest or log a Good Deed'}
-                  </p>
-                </div>
+              {/* Optional Live Parent Shabash & Dua Card (Only Appears When Unseen Blessing Exists) */}
+              {latestParentBlessing && !latestParentBlessing.seenAtIso && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setKidsRoute(
-                      unresolvedPracticeItems.length > 0 ? 'needs_practice' : 'todays_quest'
-                    )
-                  }
-                  className="min-h-[44px] px-3.5 rounded-xl bg-[#14532D] dark:bg-emerald-600 text-white text-xs font-extrabold shrink-0"
+                  onClick={() => {
+                    void triggerSelectionHaptic();
+                    setSelectedFamilyIdx(0);
+                    setKidsRoute('family_challenge');
+                  }}
+                  className="w-full rounded-[20px] bg-gradient-to-r from-[#0F4B2E] via-[#14532D] to-[#0B331E] text-white border border-[#DFB958]/70 px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 shadow-sm active:scale-[0.99] transition"
                 >
-                  {unresolvedPracticeItems.length > 0 ? 'Review' : 'Quest'}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-300/20 border border-[#FDE68A]/50 text-[#FDE68A] flex items-center justify-center shrink-0">
+                      <Heart className="w-4 h-4 fill-current" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#FDE68A]">
+                        {latestParentBlessing.senderName} sent you a Shabash &amp; Dua Card!
+                      </p>
+                      <p className="text-[11px] font-semibold text-emerald-100/90 truncate">
+                        {latestParentBlessing.title} · Tap to open (+{latestParentBlessing.bonusStars} ★)
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#FDE68A] shrink-0" />
                 </button>
-              </div>
+              )}
 
-              {/* Learn & Explore 2x2 Illustrated Grid matching Screen 1 */}
-              <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
-                    {t('learn_and_explore')}
-                  </h2>
+              {/* Clean Kids View Mode Switcher: Little Explorer (4 Big 3D Tiles) vs All Activities */}
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                  {littleExplorerMode ? 'Little Explorer View' : 'All Kids Activities'}
+                </p>
+                <div
+                  role="tablist"
+                  aria-label="Kids Home Layout Mode"
+                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
+                >
                   <button
                     type="button"
-                    onClick={() => setKidsRoute('adventure_map')}
-                    className="text-xs font-bold text-[#14532D] dark:text-emerald-300"
+                    role="tab"
+                    aria-selected={littleExplorerMode}
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setLittleExplorerMode(true);
+                    }}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                      littleExplorerMode
+                        ? 'bg-[#14532D] text-amber-200 shadow-2xs'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
                   >
-                    See All
+                    Little Explorer
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!littleExplorerMode}
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setLittleExplorerMode(false);
+                    }}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                      !littleExplorerMode
+                        ? 'bg-[#14532D] text-amber-200 shadow-2xs'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    All Tools
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {[
-                    {
-                      title: t('quran'),
-                      sub: 'Learn & Recite',
-                      route: 'quran_learning' as const,
-                      img: '/assets/illustrations/tile_kids_quran.webp',
+              </div>
+
+              {littleExplorerMode ? (() => {
+                const arabicStats = computeArabicAdventureStats(
+                  activeChild.id,
+                  activeChild.age
+                );
+                const explorerTiles = [
+                  {
+                    id: 'arabic_play',
+                    title: 'Arabic Play',
+                    subtitle: `${arabicStats.todayCompletedCount}/${arabicStats.todayTarget} today · 3D Path`,
+                    img: '/assets/arabic-3d-objects/obj_book.webp',
+                    accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#EDF9EE] dark:from-[#102E21] dark:to-[#0A2218]',
+                    border: 'border-[#CFE7D2] dark:border-emerald-700/60',
+                    onClick: () => {
+                      setArabicInitialSubScreen('home');
+                      setKidsRoute('arabic_learn');
                     },
-                    {
-                      title: t('duas'),
-                      sub: 'Daily Duas',
-                      route: 'duas_learning' as const,
-                      img: '/assets/illustrations/tile_kids_duas.webp',
+                  },
+                  {
+                    id: 'quran_qaida',
+                    title: 'Quran & Qaida',
+                    subtitle: 'Surahs & letters',
+                    img: '/assets/arabic-3d-objects/obj_quran.webp',
+                    accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#FEF7E2] dark:from-[#142D21] dark:to-[#0C2118]',
+                    border: 'border-[#EFE2BC] dark:border-amber-600/40',
+                    onClick: () => setKidsRoute('quran_learning'),
+                  },
+                  {
+                    id: 'stories',
+                    title: 'Stories',
+                    subtitle: 'Prophet & Akhlaq tales',
+                    img: '/assets/arabic-3d-objects/obj_masjid.webp',
+                    accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#EFF7FF] dark:from-[#0F2A36] dark:to-[#0A1E28]',
+                    border: 'border-[#CEE3F7] dark:border-sky-700/50',
+                    onClick: () => setKidsRoute('stories'),
+                  },
+                  {
+                    id: 'my_stickers',
+                    title: 'My Stickers',
+                    subtitle: `${arabicStats.masteredCount} 3D stickers unlocked`,
+                    img: '/assets/arabic-3d-objects/obj_lantern.webp',
+                    accent: 'from-[#FFFFFF] via-[#FFFDF7] to-[#FFF4D6] dark:from-[#2F240E] dark:to-[#211809]',
+                    border: 'border-[#EED597] dark:border-amber-500/45',
+                    onClick: () => {
+                      setArabicInitialSubScreen('stickers');
+                      setKidsRoute('arabic_learn');
                     },
-                    {
-                      title: t('salah'),
-                      sub: 'Learn & Practice',
-                      route: 'salah_learning' as const,
-                      img: '/assets/illustrations/tile_kids_salah.webp',
-                    },
-                    {
-                      title: t('stories'),
-                      sub: 'Islamic Stories',
-                      route: 'stories' as const,
-                      img: '/assets/illustrations/tile_kids_stories.webp',
-                    },
-                  ].map((card) => (
+                  },
+                ];
+
+                return (
+                  <div className="space-y-4">
+                    {/* 4 BIG 3D ILLUSTRATED TILES (ZERO CLUTTER) */}
+                    <section aria-label="Little Explorer Main Activities">
+                      <div className="grid grid-cols-2 gap-3">
+                        {explorerTiles.map((tile) => (
+                          <button
+                            key={tile.id}
+                            type="button"
+                            onClick={() => {
+                              void triggerSelectionHaptic();
+                              tile.onClick();
+                            }}
+                            className={`rounded-[26px] bg-gradient-to-b ${tile.accent} border ${tile.border} shadow-[0_8px_20px_rgba(18,52,32,0.08)] dark:shadow-none p-4 min-h-[164px] flex flex-col items-center justify-between text-center active:scale-[0.97] transition group`}
+                          >
+                            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-[#FAF8F2] p-1.5 border border-[#EFE6D2] shadow-2xs flex items-center justify-center">
+                              <img
+                                src={tile.img}
+                                alt={tile.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-contain group-hover:scale-105 transition duration-200"
+                              />
+                            </div>
+                            <div className="mt-2.5 w-full">
+                              <h2 className="text-base font-bold text-[#0F3D23] dark:text-white leading-tight">
+                                {tile.title}
+                              </h2>
+                              <p className="text-xs font-medium text-[#466354] dark:text-emerald-200/80 mt-0.5 truncate tabular-nums">
+                                {tile.subtitle}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+
+                    {/* 99 NAMES OF ALLAH 3D PIXAR COLLECTOR DECK SPOTLIGHT */}
+                    <section aria-label="99 Names of Allah 3D Cards">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void triggerSelectionHaptic();
+                          setKidsRoute('names99_kids');
+                        }}
+                        className="w-full relative overflow-hidden rounded-[24px] border-2 border-[#D4AF37]/75 bg-[#0F3D24] text-white text-left shadow-[0_10px_24px_rgba(12,52,30,0.16)] active:scale-[0.985] transition group"
+                      >
+                        <img
+                          src="/assets/asma3d/asma_kids_mercy_dua.webp"
+                          alt="99 Names of Allah 3D Collector Cards"
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:scale-[1.03] transition duration-300"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-r from-[#072617]/95 via-[#0E3F24]/82 to-[#0E3F24]/35" />
+                        <div className="relative z-10 p-4 flex items-center justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-xs font-bold text-[#FDE68A]">
+                              1 Name a Day · 3D Collector Deck
+                            </p>
+                            <h2 className="text-lg font-extrabold leading-tight text-white">
+                              99 Names of Allah
+                            </h2>
+                            <p className="text-xs text-emerald-100/90 font-medium tabular-nums">
+                              {loadKidsLearnedNames99(activeChild.id).length}/99 learned · Flip cards & earn +2 ★
+                            </p>
+                          </div>
+                          <span className="min-h-[42px] px-3.5 rounded-full bg-gradient-to-b from-[#FDE073] to-[#F5B935] text-[#112A1E] text-xs font-extrabold inline-flex items-center gap-1 shrink-0 shadow-sm">
+                            <span>Open 3D</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </button>
+                    </section>
+
+                    {/* CLEAN EXPANDABLE MORE ACTIVITIES & PARENT HUB DRAWER */}
+                    <section aria-label="More Kids Tools">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void triggerSelectionHaptic();
+                          setShowMoreExplorerActivities((v) => !v);
+                        }}
+                        className="w-full min-h-[50px] px-4 rounded-[22px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-bold flex items-center justify-between active:scale-[0.99] transition"
+                      >
+                        <span>
+                          {showMoreExplorerActivities
+                            ? 'Hide Extra Tools'
+                            : 'More Activities (Salah, Duas, Quizzes & Parent Hub)'}
+                        </span>
+                        <ArrowRight
+                          className={`w-4 h-4 text-[#14532D] dark:text-amber-300 transition-transform ${
+                            showMoreExplorerActivities ? 'rotate-90' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {showMoreExplorerActivities && (
+                        <div className="mt-3 rounded-[24px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setKidsRoute('salah_learning')}
+                            className="min-h-[48px] px-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] text-left flex items-center justify-between"
+                          >
+                            <span>Salah for Kids</span>
+                            <ArrowRight className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setKidsRoute('duas_learning')}
+                            className="min-h-[48px] px-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] text-left flex items-center justify-between"
+                          >
+                            <span>Daily Duas</span>
+                            <ArrowRight className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setKidsRoute('daily_quiz')}
+                            className="min-h-[48px] px-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] text-left flex items-center justify-between"
+                          >
+                            <span>Islamic Quizzes</span>
+                            <ArrowRight className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setKidsRoute('badges')}
+                            className="min-h-[48px] px-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] text-left flex items-center justify-between"
+                          >
+                            <span>Badges ({activeChild.stars} ★)</span>
+                            <ArrowRight className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowQuranGarden((v) => !v)}
+                            className="min-h-[48px] px-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] text-left flex items-center justify-between"
+                          >
+                            <span>Quran Garden</span>
+                            <ArrowRight className="w-3.5 h-3.5 text-[#14532D] dark:text-amber-300" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMode('parent')}
+                            className="min-h-[48px] px-3 rounded-2xl bg-[#14532D] text-amber-200 text-xs font-bold text-left flex items-center justify-between"
+                          >
+                            <span>Parent Hub</span>
+                            <Lock className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      {showQuranGarden && (
+                        <div className="mt-3">
+                          <QuranGardenView
+                            child={activeChild}
+                            completedStoryCount={activeChild.completedStoryIds?.length || 0}
+                            practicedSurahCount={Object.keys(practicedAyahsBySurah).length}
+                            qaidaCompletedCount={qaidaCompletedCount}
+                            onClose={() => setShowQuranGarden(false)}
+                            onOpenQuran={() => {
+                              setShowQuranGarden(false);
+                              setKidsRoute('quran_learning');
+                            }}
+                          />
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                );
+              })() : (
+              <>
+              {/* 3. FOUR 3D ILLUSTRATED CATEGORY CARDS (QURAN · STORIES · DUAS · GAMES) */}
+              <section aria-label="Kids Quick Shortcuts">
+                <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+                  {quickTiles.map((tile) => (
                     <button
-                      key={card.route}
+                      key={tile.id}
                       type="button"
-                      onClick={() => setKidsRoute(card.route)}
-                      className="relative overflow-hidden rounded-2xl h-28 text-left shadow-sm border border-emerald-950/10 group"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setKidsRoute(tile.route);
+                      }}
+                      aria-label={`${tile.line1} ${tile.line2}`}
+                      className="rounded-[20px] bg-gradient-to-b from-[#FFFFFF] via-[#FFFDF7] to-[#FAF2DF] dark:from-[#102B20] dark:to-[#0B2017] border border-[#EFE5CA] dark:border-emerald-800/60 hover:border-[#14532D]/40 dark:hover:border-amber-400/40 shadow-[0_5px_14px_rgba(20,55,35,0.07)] dark:shadow-none px-2 py-2.5 min-h-[126px] sm:min-h-[138px] flex flex-col justify-between items-stretch text-left active:scale-[0.97] transition group"
                     >
-                      <img
-                        src={card.img}
-                        alt={card.title}
-                        loading="lazy"
-                        decoding="async"
-                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
-                      <div className="relative z-10 h-full p-3 flex flex-col justify-end text-white">
-                        <h3 className="text-sm font-extrabold leading-tight">{card.title}</h3>
-                        <p className="text-[11px] text-emerald-100">{card.sub}</p>
+                      <div className="w-12 h-12 sm:w-15 sm:h-15 mx-auto flex items-center justify-center overflow-hidden rounded-xl">
+                        <img
+                          src={tile.img}
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-contain group-hover:scale-105 transition duration-200 mix-blend-multiply dark:mix-blend-normal"
+                        />
+                      </div>
+
+                      <div className="mt-1.5 flex items-end justify-between gap-0.5">
+                        <div className="min-w-0">
+                          <span className="block text-[11px] sm:text-xs font-extrabold text-[#102E1E] dark:text-emerald-50 leading-tight">
+                            {tile.line1}
+                          </span>
+                          <span className="block text-[11px] sm:text-xs font-extrabold text-[#102E1E] dark:text-emerald-50 leading-tight">
+                            {tile.line2}
+                          </span>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className="w-5 h-5 rounded-full bg-[#D8F2D2] dark:bg-emerald-800/90 text-[#15803D] dark:text-emerald-200 flex items-center justify-center shrink-0"
+                        >
+                          <ArrowRight className="w-3 h-3 stroke-[2.6]" />
+                        </span>
                       </div>
                     </button>
                   ))}
                 </div>
+              </section>
 
-                {/* Direct Spotlight Banner for Full 17-Lesson Noorani Qaida Course + Family Plus */}
-                <div className="mt-3 rounded-2xl bg-gradient-to-r from-[#0F3826] to-[#14532D] text-white p-3.5 flex items-center justify-between gap-3 shadow-sm border border-[#D4AF37]/50">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 tabular-nums">
-                      {(activeChild.completedQaidaLessonIds || []).length}/17 Lessons · Interactive Joiner
-                    </p>
-                    <h3 className="text-xs font-extrabold mt-0.5 truncate">
-                      Complete Noorani Qaida Course
-                    </h3>
-                    <p className="text-[11px] text-emerald-100/85 truncate">
-                      Alphabet · Harakat · Joining · Madd & Certificate
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+              {/* 3B. "ARABIC LEARN" 3D WORD ADVENTURE SECTION */}
+              {(() => {
+                const arabicStats = computeArabicAdventureStats(
+                  activeChild.id,
+                  activeChild.age
+                );
+                return (
+                  <section aria-label="Arabic Learn">
                     <button
                       type="button"
-                      onClick={() => setKidsRoute('quran_learning')}
-                      className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-extrabold min-h-[38px] transition"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setArabicInitialSubScreen('home');
+                        setKidsRoute('arabic_learn');
+                      }}
+                      className="w-full relative overflow-hidden rounded-[24px] border border-[#E5C97B] dark:border-amber-500/45 shadow-[0_10px_24px_rgba(12,52,30,0.16)] bg-[#0E3B25] text-white text-left active:scale-[0.985] transition group"
                     >
-                      Open Qaida
+                      <img
+                        src={ARABIC_ADVENTURE_HERO_IMAGE}
+                        alt="Arabic Learn 3D Word Adventure"
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-[1.03] transition duration-300"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-r from-[#072617]/94 via-[#0B3923]/80 to-[#0B3923]/42" />
+
+                      <div className="relative z-10 p-4 flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <p className="text-xs font-semibold text-amber-200">
+                            Arabic Learn · 3D Adventure Path
+                          </p>
+                          <h2 className="text-lg sm:text-xl font-bold tracking-tight leading-tight text-white">
+                            Arabic Word Adventure
+                          </h2>
+                          <p className="text-xs font-medium text-emerald-50/92 leading-snug tabular-nums">
+                            {arabicStats.masteredCount}/{arabicStats.totalWords} stickers · Today:{' '}
+                            {arabicStats.todayCompletedCount}/{arabicStats.todayTarget}
+                          </p>
+                          <div className="h-1.5 max-w-[210px] rounded-full bg-white/18 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#FDE047] to-[#22C55E]"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round(
+                                    (arabicStats.todayCompletedCount /
+                                      Math.max(1, arabicStats.todayTarget)) *
+                                      100
+                                  )
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 flex flex-col items-end gap-1.5">
+                          <span
+                            dir="rtl"
+                            lang="ar"
+                            className="font-arabic text-2xl font-bold text-amber-200 drop-shadow-xs"
+                          >
+                            عَرَبِيّ
+                          </span>
+                          <span className="min-h-[40px] px-3.5 rounded-full bg-gradient-to-b from-[#FDE047] to-[#F5B921] text-[#0F3D23] text-xs font-bold shadow-sm inline-flex items-center gap-1">
+                            <span>Play & Learn</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </div>
                     </button>
-                    {!isFamilyPlusActive(user) && (
+                  </section>
+                );
+              })()}
+
+              {/* 3C. "99 NAMES OF ALLAH" 3D PIXAR COLLECTOR CARDS BANNER */}
+              <section aria-label="99 Names of Allah 3D Cards">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void triggerSelectionHaptic();
+                    setKidsRoute('names99_kids');
+                  }}
+                  className="w-full relative overflow-hidden rounded-[24px] border border-[#E5C97B] dark:border-amber-500/45 shadow-[0_10px_24px_rgba(12,52,30,0.16)] bg-[#0E3B25] text-white text-left active:scale-[0.985] transition group"
+                >
+                  <img
+                    src="/assets/asma3d/asma_kids_mercy_dua.webp"
+                    alt="99 Names of Allah 3D Collector Cards"
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:scale-[1.03] transition duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#072617]/95 via-[#0B3923]/82 to-[#0B3923]/38" />
+                  <div className="relative z-10 p-4 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs font-semibold text-amber-200">
+                        Asma-ul-Husna · 3D Flip Cards
+                      </p>
+                      <h2 className="text-lg sm:text-xl font-bold tracking-tight leading-tight text-white">
+                        99 Names of Allah
+                      </h2>
+                      <p className="text-xs font-medium text-emerald-50/92 leading-snug tabular-nums">
+                        {loadKidsLearnedNames99(activeChild.id).length}/99 learned · Stories, Duas & +2 ★ each
+                      </p>
+                    </div>
+                    <div className="shrink-0 flex flex-col items-end gap-1.5">
+                      <span
+                        dir="rtl"
+                        lang="ar"
+                        className="font-arabic text-2xl font-bold text-amber-200 drop-shadow-xs"
+                      >
+                        ٱلرَّحْمَـٰنُ
+                      </span>
+                      <span className="min-h-[40px] px-3.5 rounded-full bg-gradient-to-b from-[#FDE047] to-[#F5B921] text-[#0F3D23] text-xs font-bold shadow-sm inline-flex items-center gap-1">
+                        <span>Explore 3D</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              </section>
+
+              {/* 4. GOLDEN "KIDS REWARDS" BANNER (LINKED TO FAMILY REWARDS + JANNAH GARDEN + BADGES) */}
+              <section aria-label="Kids Rewards" className="space-y-2.5">
+                <div className="rounded-[22px] bg-gradient-to-r from-[#FFF7DA] via-[#FCE5A2] to-[#F7CE6D] dark:from-[#3B2B0E] dark:via-[#4A3611] dark:to-[#3E2C0D] border border-[#E7C261] dark:border-amber-500/45 shadow-[0_6px_18px_rgba(180,120,10,0.14)] px-3 py-2.5 sm:px-4 sm:py-3 flex items-center gap-2.5 sm:gap-3.5">
+                  <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 rounded-2xl overflow-hidden flex items-center justify-center">
+                    <img
+                      src="/assets/illustrations/kids_ref_gift.webp"
+                      alt="Kids Rewards Gift"
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-contain mix-blend-multiply dark:mix-blend-normal"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <h2 className="text-[16px] sm:text-[18px] font-black text-[#0F3D23] dark:text-amber-100 leading-tight">
+                      Kids Rewards
+                    </h2>
+                    <p className="text-[11px] sm:text-xs font-bold text-[#2D4F38] dark:text-amber-200/90 leading-snug mt-0.5 tabular-nums">
+                      {nextReward
+                        ? isRewardPendingApproval
+                          ? `Claim sent: ${nextReward.reward.title}`
+                          : nextReward.isReadyToClaim
+                          ? `Goal reached! Claim ${nextReward.reward.title} ★`
+                          : `${activeChild.stars}/${nextReward.reward.starCost} ★ · ${nextReward.reward.title}`
+                        : `Complete lessons & earn rewards! (${activeChild.stars} ★)`}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setShowRewardsPanel((prev) => !prev);
+                    }}
+                    className="min-h-[42px] px-3 sm:px-3.5 rounded-full bg-gradient-to-b from-[#FDE047] to-[#F5B921] hover:brightness-105 text-[#0F3D23] text-xs font-extrabold border border-[#FEF08A] shadow-[0_3px_10px_rgba(202,138,4,0.28)] inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+                  >
+                    <span>{showRewardsPanel ? 'Hide' : 'View Rewards'}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                </div>
+
+                {/* Expandable Family Rewards + Interactive Quran Garden Panel */}
+                {showRewardsPanel && (
+                  <div className="rounded-[24px] bg-[var(--bg-surface)] border border-amber-300/60 dark:border-amber-500/35 p-4 space-y-3 shadow-sm">
+                    {nextReward ? (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-amber-800 dark:text-amber-300">
+                              {isRewardPendingApproval
+                                ? 'Claim Sent to Mom/Dad'
+                                : nextReward.isReadyToClaim
+                                ? 'Family Reward Unlocked!'
+                                : 'Active Family Reward Goal'}
+                            </p>
+                            <p className="text-sm font-black text-[var(--text-primary)] truncate">
+                              {nextReward.reward.title}
+                            </p>
+                          </div>
+                          <span className="text-xs font-extrabold text-[#14532D] dark:text-amber-300 tabular-nums shrink-0">
+                            {Math.min(activeChild.stars, nextReward.reward.starCost)}/
+                            {nextReward.reward.starCost} ★
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden border border-[var(--border-subtle)]">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              nextReward.isReadyToClaim || isRewardPendingApproval
+                                ? 'bg-[#22C55E]'
+                                : 'bg-[#F59E0B]'
+                            }`}
+                            style={{ width: `${nextReward.progressPct}%` }}
+                          />
+                        </div>
+                        {nextReward.isReadyToClaim && !isRewardPendingApproval && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = requestRewardRedemption({
+                                rewardId: nextReward.reward.id,
+                                childId: activeChild.id,
+                                childStars: activeChild.stars,
+                              });
+                              if (res.ok) {
+                                setRewardRefreshNonce((n) => n + 1);
+                                if (!isAudioMuted) playGentleCelebrationChime('star');
+                                void triggerAdventureMilestoneHaptic();
+                                showKidsToast(
+                                  `Asked Mom/Dad for "${nextReward.reward.title}"!`
+                                );
+                              }
+                            }}
+                            className="w-full min-h-[46px] px-4 rounded-full bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white text-xs font-extrabold shadow-xs active:scale-[0.98] transition"
+                          >
+                            Claim Reward: Ask Mom or Dad ★
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                          Parents can add real family rewards (like Ice Cream Night) in Parent Hub.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setMode('parent')}
+                          className="min-h-[38px] px-3 rounded-full bg-[#14532D] text-white text-xs font-extrabold shrink-0"
+                        >
+                          Set Goal
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() =>
-                          openKidsPaywall(
-                            'Start your 7-Day Free Family Trial (then ₹199/yr · ~₹16/mo) to unlock all 17 Noorani Qaida lessons with Tracing, 49 multi-scene storybooks, and 5 child profiles!'
-                          )
-                        }
-                        className="px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-amber-200 text-[11px] font-bold min-h-[38px]"
+                        onClick={() => setShowQuranGarden((v) => !v)}
+                        className="min-h-[44px] px-3 rounded-2xl bg-[#14532D] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 active:scale-95 transition"
                       >
-                        Plus
+                        <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>{showQuranGarden ? 'Close Garden' : 'Quran Garden'}</span>
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => setKidsRoute('badges')}
+                        className="min-h-[44px] px-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 active:scale-95 transition"
+                      >
+                        <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+                        <span>All Badges ({activeChild.stars} ★)</span>
+                      </button>
+                    </div>
                   </div>
+                )}
+
+                {showQuranGarden && (
+                  <QuranGardenView
+                    child={activeChild}
+                    completedStoryCount={activeChild.completedStoryIds?.length || 0}
+                    practicedSurahCount={Object.keys(practicedAyahsBySurah).length}
+                    qaidaCompletedCount={qaidaCompletedCount}
+                    onClose={() => setShowQuranGarden(false)}
+                    onOpenQuran={() => {
+                      setShowQuranGarden(false);
+                      setKidsRoute('quran_learning');
+                    }}
+                  />
+                )}
+              </section>
+
+              {/* 5. TWO BOTTOM ILLUSTRATED SPLIT CARDS (SALAH FOR KIDS & PARENT HUB) */}
+              <section aria-label="Salah for Kids and Parent Hub">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  {/* Left: Salah for Kids */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setKidsRoute('salah_learning');
+                    }}
+                    className="rounded-[22px] bg-gradient-to-br from-[#F4FAFF] via-[#E5F2FE] to-[#D6EBFD] dark:from-[#0E2A38] dark:to-[#0A1F2B] border border-[#CBE4FA] dark:border-sky-800/50 shadow-[0_5px_16px_rgba(14,70,110,0.08)] dark:shadow-none overflow-hidden min-h-[100px] sm:min-h-[108px] flex items-stretch text-left active:scale-[0.98] transition group"
+                  >
+                    <div className="w-[62px] min-[390px]:w-[70px] sm:w-[86px] shrink-0 overflow-hidden self-end">
+                      <img
+                        src="/assets/illustrations/kids_ref_mosque.webp"
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-[94px] sm:h-[104px] object-cover object-bottom group-hover:scale-105 transition duration-200 mix-blend-multiply dark:mix-blend-normal"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 py-2.5 pr-2.5 pl-1 flex flex-col justify-between">
+                      <div>
+                        <h3 className="text-[13px] sm:text-sm font-black text-[#0D3522] dark:text-white leading-tight">
+                          Salah for Kids
+                        </h3>
+                        <p className="text-[11px] font-semibold text-[#3B594B] dark:text-sky-200/85 leading-snug mt-0.5">
+                          Learn Salah step by step
+                        </p>
+                      </div>
+                      <div className="flex justify-end mt-1">
+                        <span
+                          aria-hidden="true"
+                          className="w-5 h-5 rounded-full bg-[#C3E2FA] dark:bg-sky-800 text-[#0B5D8A] dark:text-sky-100 flex items-center justify-center shrink-0"
+                        >
+                          <ArrowRight className="w-3 h-3 stroke-[2.6]" />
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* Right: Parent Hub */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setMode('parent');
+                    }}
+                    className="rounded-[22px] bg-gradient-to-br from-[#F4FAFF] via-[#E5F2FE] to-[#D6EBFD] dark:from-[#0E2A38] dark:to-[#0A1F2B] border border-[#CBE4FA] dark:border-sky-800/50 shadow-[0_5px_16px_rgba(14,70,110,0.08)] dark:shadow-none overflow-hidden min-h-[100px] sm:min-h-[108px] flex items-stretch text-left active:scale-[0.98] transition group"
+                  >
+                    <div className="w-[64px] min-[390px]:w-[74px] sm:w-[88px] shrink-0 overflow-hidden self-end">
+                      <img
+                        src="/assets/illustrations/kids_ref_parent_hub.webp"
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-[96px] sm:h-[106px] object-cover object-top group-hover:scale-105 transition duration-200 mix-blend-multiply dark:mix-blend-normal"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 py-2.5 pr-2.5 pl-1 flex flex-col justify-between">
+                      <div>
+                        <h3 className="text-[13px] sm:text-sm font-black text-[#0D3522] dark:text-white leading-tight">
+                          Parent Hub
+                        </h3>
+                        <p className="text-[11px] font-semibold text-[#3B594B] dark:text-sky-200/85 leading-snug mt-0.5">
+                          Guide for Parents
+                        </p>
+                      </div>
+                      <div className="flex justify-end mt-1">
+                        <span
+                          aria-hidden="true"
+                          className="w-5 h-5 rounded-full bg-[#C3E2FA] dark:bg-sky-800 text-[#0B5D8A] dark:text-sky-100 flex items-center justify-center shrink-0"
+                        >
+                          <ArrowRight className="w-3 h-3 stroke-[2.6]" />
+                        </span>
+                      </div>
+                    </div>
+                  </button>
                 </div>
-              </div>
+              </section>
+              </>
+              )}
             </div>
           </div>
         );
+      }
 
       case 'todays_quest':
         return (
           <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
             {/* Screen 2: Today's Quest 10-Minute Mission matching Reference */}
             <div className="relative overflow-hidden rounded-b-[32px] bg-[#0F3826] text-white shadow-lg">
-              <MobileStatusBar time="9:41" light />
+              <MobileStatusBar light />
               <div className="flex items-center justify-between px-4 pt-1 pb-2 relative z-10">
                 <ScreenBackButton variant="light" label="Back" />
                 <div className="text-center">
@@ -1217,7 +2270,27 @@ export const KidsWorldView: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-4 pt-3.5 space-y-2.5">
+            <div className="px-4 pt-3.5 space-y-3">
+              <DailyTarbiyahPlanCard
+                plan={buildDailyTarbiyahPlan({
+                  child: activeChild,
+                  language: user.language,
+                  dateKey: getLocalDateKeyWithOffset(0, new Date()),
+                  hasFamilyPlus: isFamilyPlusActive(user),
+                })}
+                onStartGuidedTenMin={() => setGuidedQuestOpen(true)}
+                onLaunchStep={(step) => {
+                  if (step.targetRoute === 'stories' && step.recommendedItemId) {
+                    setActiveStoryId(step.recommendedItemId);
+                    setStoryPageIdx(0);
+                    setStoryChoicePicked(null);
+                    setStoryQuizPicked(null);
+                    setStoryMoralChecked(false);
+                  }
+                  setKidsRoute(step.targetRoute);
+                }}
+              />
+
               {[
                 {
                   key: 'quran' as const,
@@ -1314,64 +2387,104 @@ export const KidsWorldView: React.FC = () => {
         const distractorWord = 'ٱلْعَـٰلَمِينَ';
 
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 3: Kids Quran Learning matching Reference */}
-            <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] text-white rounded-b-[28px] pb-3.5 shadow-md">
-              <MobileStatusBar time="9:41" light />
-              <div className="flex items-center justify-between px-4 pt-1">
-                <ScreenBackButton variant="light" label="Back" />
-                <div className="flex flex-col items-center">
-                  <SelectSheetField
-                    value={String(kidsSurahNum)}
-                    onChange={(val) => handleSwitchKidsSurah(Number(val))}
-                    title="Choose a Surah"
-                    subtitle="Juz Amma Surahs for kids learning"
-                    ariaLabel="Select Kids Surah"
-                    variant="dark-pill"
-                    searchable
-                    searchPlaceholder="Search Juz Amma Surah…"
-                    className="max-w-[200px]"
-                    options={KIDS_SURAH_OPTIONS.map((opt) => ({
-                      value: String(opt.number),
-                      label: opt.title,
-                    }))}
-                  />
-                  <p className="text-[11px] text-amber-300 font-bold tabular-nums mt-1">
-                    {kidsAyahIdx + 1} of {kidsSurahAyahs.length} Ayahs
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {/* Global Mute Toggle */}
-                  <button
-                    type="button"
-                    onClick={toggleAudioMute}
-                    aria-pressed={!isAudioMuted}
-                    className={`px-2.5 min-h-[38px] rounded-full flex items-center gap-1 text-[11px] font-extrabold border transition ${
-                      !isAudioMuted
-                        ? 'bg-amber-400 text-emerald-950 border-amber-300 shadow-2xs'
-                        : 'bg-rose-500/80 text-white border-rose-300/60'
-                    }`}
-                  >
-                    {!isAudioMuted ? (
-                      <Volume2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <VolumeX className="w-3.5 h-3.5" />
-                    )}
-                    <span>{!isAudioMuted ? 'Sound' : 'Muted'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setKidsRoute('recitation_practice')}
-                    className="w-9 h-9 rounded-full bg-white/15 text-amber-300 flex items-center justify-center"
-                    title="Recite with Mic"
-                  >
-                    <Mic className="w-4 h-4" />
-                  </button>
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 3: Kids Quran & Qaida Storybook Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1">
+                  <ScreenBackButton variant="light" label="Back" />
+                  <div className="flex flex-col items-center min-w-0">
+                    <SelectSheetField
+                      value={String(kidsSurahNum)}
+                      onChange={(val) => handleSwitchKidsSurah(Number(val))}
+                      title="Choose a Surah"
+                      subtitle="Juz Amma Surahs for kids learning"
+                      ariaLabel="Select Kids Surah"
+                      variant="dark-pill"
+                      searchable
+                      searchPlaceholder="Search Juz Amma Surah…"
+                      className="max-w-[200px]"
+                      options={KIDS_SURAH_OPTIONS.map((opt) => ({
+                        value: String(opt.number),
+                        label: opt.title,
+                      }))}
+                    />
+                    <p className="text-[11px] text-[#FDE68A] font-extrabold tabular-nums mt-1">
+                      {kidsAyahIdx + 1} of {kidsSurahAyahs.length} Ayahs
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {/* Global Mute Toggle */}
+                    <button
+                      type="button"
+                      onClick={toggleAudioMute}
+                      aria-pressed={!isAudioMuted}
+                      className={`px-2.5 min-h-[38px] rounded-full flex items-center gap-1 text-[11px] font-extrabold border transition ${
+                        !isAudioMuted
+                          ? 'bg-gradient-to-b from-[#FDE047] to-[#F5B921] text-[#0F3D23] border-[#FEF08A] shadow-2xs'
+                          : 'bg-rose-500/85 text-white border-rose-300/60'
+                      }`}
+                    >
+                      {!isAudioMuted ? (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5" />
+                      )}
+                      <span>{!isAudioMuted ? 'Sound' : 'Muted'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setKidsRoute('recitation_practice')}
+                      className="w-9 h-9 rounded-full bg-white/15 border border-white/20 text-[#FDE68A] flex items-center justify-center active:scale-95 transition"
+                      title="Recite with Mic"
+                    >
+                      <Mic className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="px-4 pt-3 space-y-3">
+              {/* Compact Weekly Madrasah Hifz Homework Voice Check-In Strip */}
+              {(() => {
+                void madrasahNonce;
+                const hifzTask = getActiveMadrasahAssignmentForChild(activeChild.id);
+                return (
+                  <div className="rounded-2xl bg-gradient-to-r from-[#0F3D24] via-[#14532D] to-[#1A6338] text-white border border-[#DFB958]/45 px-3.5 py-3 shadow-xs flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-extrabold text-[#FDE68A] truncate">
+                        Madrasah Hifz Homework · Due {hifzTask.dueLabel}
+                      </p>
+                      <p className="text-xs font-extrabold text-white truncate mt-0.5">
+                        {hifzTask.surahName} (Ayah {hifzTask.startAyah}–{hifzTask.endAyah}) · +
+                        {hifzTask.bonusStars} ★
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setMadrasahHifzModalOpen(true);
+                      }}
+                      className="min-h-[44px] px-3.5 rounded-xl bg-gradient-to-b from-[#FDE073] to-[#F5B935] text-[#112A1E] text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition whitespace-nowrap"
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                      <span>{hifzTask.status === 'submitted' ? 'Sent ✓' : 'Record'}</span>
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* Ornate Cream Mushaf Arch Card matching Screen 3 */}
               <div
                 ref={registerKidsAyahElement(currentKidsAyah.numberInSurah)}
@@ -1662,7 +2775,7 @@ export const KidsWorldView: React.FC = () => {
           <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
             {/* Screen 4: Recite with Ayaan matching Reference */}
             <div className="bg-[var(--bg-app)] text-[var(--text-primary)]">
-              <MobileStatusBar time="9:41" light={resolvedTheme === 'dark'} />
+              <MobileStatusBar light={resolvedTheme === 'dark'} />
               <div className="flex items-center justify-between px-4 pt-1 pb-2">
                 <ScreenBackButton variant="kids" label="Back" />
                 <div className="flex flex-col items-center gap-1">
@@ -2035,41 +3148,141 @@ export const KidsWorldView: React.FC = () => {
         );
 
       case 'duas_learning': {
-        const activeDua = VERIFIED_DUAS[kidsDuaIdx] || VERIFIED_DUAS[0];
+        const situationMatches = VERIFIED_DUAS.filter((d) => {
+          if (duaSituationFilter === 'All') return true;
+          const hay = `${d.title} ${d.kidsTitle || ''} ${d.category || ''} ${d.whenToUse || ''}`.toLowerCase();
+          if (duaSituationFilter === 'Morning') return hay.includes('morning') || hay.includes('waking') || hay.includes('evening') || hay.includes('protection');
+          if (duaSituationFilter === 'Eating') return hay.includes('eat') || hay.includes('meal') || hay.includes('food') || hay.includes('drink') || hay.includes('milk');
+          if (duaSituationFilter === 'Sleeping') return hay.includes('sleep') || hay.includes('bed') || hay.includes('night') || hay.includes('waking');
+          if (duaSituationFilter === 'Masjid') return hay.includes('masjid') || hay.includes('mosque') || hay.includes('adhan') || hay.includes('wudu') || hay.includes('prayer');
+          if (duaSituationFilter === 'Home') return hay.includes('home') || hay.includes('house') || hay.includes('parent') || hay.includes('family') || hay.includes('travel');
+          return true;
+        });
+        const filteredDuas = situationMatches.length > 0 ? situationMatches : VERIFIED_DUAS;
+        const safeDuaIdx = kidsDuaIdx % filteredDuas.length;
+        const activeDua = filteredDuas[safeDuaIdx] || VERIFIED_DUAS[0];
+        const practiceCount = duaPracticeCountById[activeDua.id] || 0;
+        const isDuaMastered3x = practiceCount >= 3;
+        const ringRadius = 18;
+        const ringCircumference = 2 * Math.PI * ringRadius;
+        const ringOffset = ringCircumference * (1 - Math.min(3, practiceCount) / 3);
+
+        const handleRecite3xTap = () => {
+          void playHumanDuaAudio({
+            dua: activeDua,
+            rate: playbackSpeed,
+            onStatus: (msg) => showKidsToast(msg),
+          });
+          const nextCount = Math.min(3, practiceCount + 1);
+          setDuaPracticeCountById((prev) => ({
+            ...prev,
+            [activeDua.id]: nextCount,
+          }));
+          if (nextCount >= 3) {
+            void triggerQuizCorrectHaptic();
+            completeKidsQuestStep('dua', `Mastered 3x: ${activeDua.title}`);
+            triggerQuestShower({
+              intensity: 'step',
+              title: 'MashaAllah! 3x Dua Mastered!',
+              subtitle: `You recited "${activeDua.kidsTitle || activeDua.title}" 3 times!`,
+              starsEarned: 15,
+              chime: 'star',
+            });
+          } else {
+            void triggerSelectionHaptic();
+            playGentleCelebrationChime('star');
+            showKidsToast(`Great! Recitation ${nextCount} of 3 — keep going!`);
+          }
+        };
+
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 5: Duas Learning with 3D Ayla Illustration matching Reference */}
-            <div className="bg-[var(--bg-app)] text-[var(--text-primary)]">
-              <MobileStatusBar time="9:41" light={resolvedTheme === 'dark'} />
-              <div className="flex items-center justify-between px-4 pt-1 pb-2">
-                <ScreenBackButton variant="kids" label="Back" />
-                <div className="text-center">
-                  <h1 className="text-base font-extrabold text-[var(--text-primary)]">
-                    {activeDua.kidsTitle || activeDua.title}
-                  </h1>
-                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                    Dua {kidsDuaIdx + 1} of {VERIFIED_DUAS.length}
-                  </p>
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 5: Kids Duas & Adhkar Storybook Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-3.5">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1">
+                  <ScreenBackButton variant="light" label="Back" />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+                      <img
+                        src="/assets/illustrations/kids_ref_icon_duas.webp"
+                        alt=""
+                        aria-hidden="true"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-[15px] font-black text-white truncate leading-tight">
+                        {activeDua.kidsTitle || activeDua.title}
+                      </h1>
+                      <p className="text-[11px] font-extrabold text-[#FDE68A] tabular-nums">
+                        Dua {safeDuaIdx + 1} of {filteredDuas.length}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioManager.stopAll();
+                      void triggerSelectionHaptic();
+                      setKidsDuaIdx((i) => (i + 1) % filteredDuas.length);
+                      setDuaPracticeMode('card');
+                      setDuaQuizPicked(null);
+                    }}
+                    className="w-11 h-11 rounded-full bg-gradient-to-b from-[#FDE047] to-[#F5B921] text-[#0F3D23] border border-[#FEF08A] flex items-center justify-center shrink-0 active:scale-95 transition"
+                    title="Next Dua"
+                    aria-label="Next Dua"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioManager.stopAll();
-                    setKidsDuaIdx((i) => (i + 1) % VERIFIED_DUAS.length);
-                    setDuaPracticeMode('card');
-                    setDuaQuizPicked(null);
-                  }}
-                  className="w-11 h-11 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 flex items-center justify-center"
-                  title="Next Dua"
-                >
-                  <Sparkles className="w-4 h-4" />
-                </button>
               </div>
             </div>
 
             <div className="px-4 space-y-3.5">
+              {/* Situation Quick-Filter Chips (Morning / Eating / Sleeping / Masjid / Home) */}
+              <div
+                role="tablist"
+                aria-label="Dua Situations"
+                className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+              >
+                {(['All', 'Morning', 'Eating', 'Sleeping', 'Masjid', 'Home'] as const).map(
+                  (sit) => (
+                    <button
+                      key={sit}
+                      type="button"
+                      role="tab"
+                      aria-selected={duaSituationFilter === sit}
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setDuaSituationFilter(sit);
+                        setKidsDuaIdx(0);
+                        setDuaPracticeMode('card');
+                        setDuaQuizPicked(null);
+                      }}
+                      className={`min-h-[38px] px-3.5 rounded-full text-xs font-extrabold whitespace-nowrap border transition active:scale-95 ${
+                        duaSituationFilter === sit
+                          ? 'bg-[#14532D] text-[#FDE68A] border-[#DFB958]/70 shadow-xs'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {sit}
+                    </button>
+                  )
+                )}
+              </div>
+
               {/* Full 3D Illustration of Ayla at Meal Table from Reference */}
-              <div className="rounded-3xl overflow-hidden border border-amber-200 dark:border-amber-700/40 shadow-sm h-44 relative">
+              <div className="rounded-3xl overflow-hidden border border-amber-200 dark:border-amber-700/40 shadow-sm h-40 relative">
                 <img
                   src="/assets/illustrations/kids_dua_ayla.webp"
                   alt="Ayla Dua Before Eating"
@@ -2099,7 +3312,7 @@ export const KidsWorldView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPlaybackSpeed(playbackSpeed === 1 ? 0.75 : 1)}
-                    className="w-9 h-9 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] font-extrabold text-xs flex items-center justify-center tabular-nums"
+                    className="w-11 h-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] font-extrabold text-xs flex items-center justify-center tabular-nums"
                   >
                     {playbackSpeed}x
                   </button>
@@ -2113,8 +3326,9 @@ export const KidsWorldView: React.FC = () => {
                       });
                       completeKidsQuestStep('dua', activeDua.title);
                     }}
-                    className="w-12 h-12 rounded-full bg-[#16A34A] text-white flex items-center justify-center shadow-md"
+                    className="w-12 h-12 rounded-full bg-[#16A34A] text-white flex items-center justify-center shadow-md active:scale-95 transition"
                     title="Play Human Qari Audio"
+                    aria-label="Play Human Qari Audio"
                   >
                     <Play className="w-5 h-5 ml-0.5 fill-current" />
                   </button>
@@ -2127,13 +3341,86 @@ export const KidsWorldView: React.FC = () => {
                         onStatus: (msg) => showKidsToast(msg),
                       });
                     }}
-                    className="w-9 h-9 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] flex items-center justify-center"
+                    className="w-11 h-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] flex items-center justify-center active:scale-95 transition"
                     title="Repeat Human Qari Audio"
+                    aria-label="Repeat Human Qari Audio"
                   >
                     <Repeat className="w-4 h-4" />
                   </button>
                 </div>
               </div>
+
+              {/* Interactive "Recite 3 Times to Master" Circular Counter Ring */}
+              <button
+                type="button"
+                onClick={handleRecite3xTap}
+                aria-label={`Recite 3 times to master, currently ${practiceCount} of 3`}
+                className={`w-full rounded-3xl p-3.5 border shadow-xs flex items-center justify-between gap-3 text-left active:scale-[0.98] transition ${
+                  isDuaMastered3x
+                    ? 'bg-gradient-to-r from-[#14532D] to-[#166534] border-[#DFB958] text-white'
+                    : 'bg-[var(--bg-surface)] border-emerald-200 dark:border-emerald-700/50 text-[var(--text-primary)]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
+                    <svg className="w-12 h-12 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
+                      <circle
+                        cx="22"
+                        cy="22"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="currentColor"
+                        className={isDuaMastered3x ? 'text-white/25' : 'text-emerald-900/15 dark:text-emerald-200/20'}
+                        strokeWidth="4"
+                      />
+                      <circle
+                        cx="22"
+                        cy="22"
+                        r={ringRadius}
+                        fill="none"
+                        stroke={isDuaMastered3x ? '#FDE047' : '#16A34A'}
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                        className="transition-all duration-300"
+                      />
+                    </svg>
+                    <span
+                      className={`absolute text-xs font-black tabular-nums ${
+                        isDuaMastered3x ? 'text-[#FDE047]' : 'text-[#14532D] dark:text-emerald-300'
+                      }`}
+                    >
+                      {practiceCount}/3
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold leading-tight">
+                      {isDuaMastered3x
+                        ? 'MashaAllah! Mastered 3x ★'
+                        : 'Recite 3 Times to Master'}
+                    </p>
+                    <p
+                      className={`text-[11px] font-semibold mt-0.5 leading-snug ${
+                        isDuaMastered3x ? 'text-emerald-100' : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {isDuaMastered3x
+                        ? 'Tap anytime to celebrate & review again'
+                        : `Tap after each recitation (${3 - practiceCount} left for Stars Shower!)`}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold shrink-0 ${
+                    isDuaMastered3x
+                      ? 'bg-[#FDE047] text-[#0F3D23]'
+                      : 'bg-[#16A34A] text-white'
+                  }`}
+                >
+                  {isDuaMastered3x ? 'Done ✓' : '+1 Recite'}
+                </span>
+              </button>
 
               {/* Interactive Quiz or Use-It Stage when selected */}
               {duaPracticeMode === 'quiz' && (
@@ -2244,43 +3531,249 @@ export const KidsWorldView: React.FC = () => {
 
       case 'salah_learning': {
         const currentSalahStep = SALAH_STEPS[salahStepIdx] || SALAH_STEPS[0];
+        const SALAH_SHORT_LABELS = ['Niyyah', 'Takbir', 'Qiyam', 'Ruku', 'Sujud', 'Salam'];
+        const postureInfo =
+          SALAH_POSTURE_META[currentSalahStep.step] || SALAH_POSTURE_META[1];
+        const progressPercent = Math.round(((salahStepIdx + 1) / SALAH_STEPS.length) * 100);
+
+        const handlePlaySalahStepAudio = (overrideSlow?: boolean) => {
+          if (isAudioMuted) {
+            showKidsToast('Sound is muted. Tap Sound to unmute.');
+            return;
+          }
+          const useSlow = overrideSlow !== undefined ? overrideSlow : salahSlowVoice;
+          void playKidsSalahStepHumanAudio({
+            stepNumber: currentSalahStep.step,
+            arabicText: currentSalahStep.arabic,
+            slowMode: useSlow,
+            onStatus: showKidsToast,
+          });
+        };
+
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 6: Kids Salah Learning with 3D Ayaan Prayer Illustration matching Reference */}
-            <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] text-white rounded-b-[24px] pb-3 shadow-md">
-              <MobileStatusBar time="9:41" light />
-              <div className="flex items-center justify-between px-4 pt-1">
-                <ScreenBackButton variant="light" label="Back" />
-                <h1 className="text-base font-extrabold">Salah Learning</h1>
-                <div className="w-11 h-11 rounded-full bg-amber-400/20 flex items-center justify-center text-amber-300 text-xs font-extrabold tabular-nums">
-                  {currentSalahStep.step}/{SALAH_STEPS.length}
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 6: Salah for Kids Storybook Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1">
+                  <ScreenBackButton variant="light" label="Back" />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-[#EFF7FF] p-0.5 shadow-xs shrink-0 overflow-hidden">
+                      <img
+                        src="/assets/illustrations/kids_ref_mosque.webp"
+                        alt=""
+                        aria-hidden="true"
+                        className="w-full h-full object-cover rounded-xl"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-[15px] font-black text-white leading-tight truncate">
+                        Salah for Kids
+                      </h1>
+                      <p className="text-[11px] font-extrabold text-[#FDE68A] tabular-nums">
+                        Step {currentSalahStep.step} of {SALAH_STEPS.length} · {activeChild.name}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="min-w-[44px] h-10 px-2.5 rounded-full bg-black/25 border border-[#FDE68A]/50 flex items-center justify-center text-[#FDE68A] text-xs font-extrabold tabular-nums shrink-0">
+                    {currentSalahStep.step}/{SALAH_STEPS.length}
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="px-4 pt-3 space-y-3.5">
-              {/* Full 3D Illustration of Ayaan Standing on Prayer Rug in Sunlit Mosque */}
-              <div className="rounded-3xl overflow-hidden border border-amber-300/60 dark:border-amber-400/30 shadow-md h-60 relative">
-                <img
-                  src="/assets/illustrations/kids_salah_ayaan.webp"
-                  alt="Ayaan Salah Learning"
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover"
+              {/* Pocket Ustad: Interactive Live Wudu & 2-Rak'ah Pray With Me Launcher */}
+              <div className="rounded-3xl bg-gradient-to-br from-[#0F4B2E] via-[#14532D] to-[#0B331E] text-white border border-[#DFB958]/60 p-3.5 shadow-sm space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-extrabold text-[#FDE68A]">
+                      Pocket Ustad · Follow Along Live
+                    </p>
+                    <h2 className="text-sm font-extrabold text-white leading-tight">
+                      Wudu Buddy &amp; Pray With Me (2 Rak&apos;ahs)
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-extrabold text-[#FDE68A] tabular-nums shrink-0">
+                    +15 ★
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setLiveBuddyModal({ open: true, mode: 'wudu' });
+                    }}
+                    className="min-h-[46px] px-3 rounded-2xl bg-white/12 hover:bg-white/18 border border-white/20 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 active:scale-95 transition"
+                  >
+                    <Droplets className="w-4 h-4 text-sky-200 shrink-0" />
+                    <span>Wudu Buddy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setLiveBuddyModal({ open: true, mode: 'salah' });
+                    }}
+                    className="min-h-[46px] px-3 rounded-2xl bg-gradient-to-b from-[#FCE18A] to-[#EAB308] text-[#0F291E] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>Pray With Me</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Visual Progress Timeline Bar + Interactive Step Nodes */}
+              <div className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3 shadow-2xs space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-extrabold">
+                  <span className="text-[#14532D] dark:text-emerald-300">
+                    Namaz Progress Timeline
+                  </span>
+                  <span className="text-[11px] text-amber-700 dark:text-[#FDE68A] tabular-nums">
+                    Step {currentSalahStep.step} of {SALAH_STEPS.length} · {progressPercent}%
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label="Salah step progress"
+                  aria-valuenow={currentSalahStep.step}
+                  aria-valuemin={1}
+                  aria-valuemax={SALAH_STEPS.length}
+                  className="h-2 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden"
+                >
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#16A34A] via-[#22C55E] to-[#F59E0B] transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <div
+                  role="tablist"
+                  aria-label="Salah Steps Timeline"
+                  className="flex items-stretch gap-1.5 overflow-x-auto no-scrollbar"
+                >
+                  {SALAH_STEPS.map((st, idx) => {
+                    const isActive = idx === salahStepIdx;
+                    const isDone = idx < salahStepIdx;
+                    return (
+                      <button
+                        key={st.step}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => {
+                          audioManager.stopAll();
+                          void triggerSelectionHaptic();
+                          setSalahStepIdx(idx);
+                        }}
+                        className={`flex-1 min-w-[50px] min-h-[44px] rounded-2xl px-1 py-1.5 flex flex-col items-center justify-center border text-center transition active:scale-95 ${
+                          isActive
+                            ? 'bg-[#14532D] border-[#F5B921] text-[#FDE68A] shadow-xs'
+                            : isDone
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700/50 text-[#14532D] dark:text-emerald-200'
+                            : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <span className="text-[11px] font-black tabular-nums leading-none inline-flex items-center gap-0.5">
+                          {isDone ? <Check className="w-3 h-3 stroke-[3]" /> : st.step}
+                        </span>
+                        <span className="text-[11px] font-bold truncate max-w-full mt-0.5 leading-tight">
+                          {SALAH_SHORT_LABELS[idx] || `S${st.step}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Dynamic Per-Posture Visual Guide (Adapts to Ayla / Ayaan + All 6 Postures) */}
+              <div className="relative">
+                <SalahPostureGuide
+                  step={currentSalahStep.step}
+                  title={currentSalahStep.title}
+                  childName={activeChild.name}
+                  childAvatar={activeChild.avatar}
                 />
                 <button
                   type="button"
-                  onClick={() => speakArabic(currentSalahStep.arabic)}
-                  className="absolute bottom-3 right-3 px-3.5 py-2 rounded-full bg-[#16A34A] text-white text-xs font-extrabold shadow-md flex items-center gap-1.5"
+                  onClick={() => handlePlaySalahStepAudio()}
+                  className="absolute bottom-3 right-3 min-h-[44px] px-4 rounded-full bg-[#16A34A] text-white text-xs font-extrabold shadow-md flex items-center gap-1.5 active:scale-95 transition"
                 >
-                  <Volume2 className="w-3.5 h-3.5" />
+                  <Volume2 className="w-4 h-4" />
                   <span>Listen</span>
                 </button>
               </div>
 
+              {/* Dedicated Slow Audio Mode Toggle for Each Namaz Step */}
+              <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-2xs">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[var(--text-primary)] leading-tight">
+                    Slow Audio Mode
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                    {salahSlowVoice
+                      ? '0.75x gentle speed — easier for kids to repeat'
+                      : '1.0x normal recitation speed'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={salahSlowVoice}
+                  aria-label="Toggle Slow Audio Mode for this Salah step"
+                  onClick={() => {
+                    void triggerSelectionHaptic();
+                    const nextSlow = !salahSlowVoice;
+                    setSalahSlowVoice(nextSlow);
+                    showKidsToast(
+                      nextSlow
+                        ? 'Slow Audio Mode ON (0.75x gentle speed)'
+                        : 'Normal Audio Speed (1.0x)'
+                    );
+                  }}
+                  className={`min-h-[44px] px-3.5 rounded-full text-xs font-extrabold border inline-flex items-center gap-2 shrink-0 active:scale-95 transition ${
+                    salahSlowVoice
+                      ? 'bg-[#14532D] border-[#F5B921] text-[#FDE68A] shadow-xs'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="tabular-nums">{salahSlowVoice ? 'Slow · 0.75x' : 'Normal · 1x'}</span>
+                </button>
+              </div>
+
+              {/* Simplified Kid-Friendly Posture Checklist */}
+              <div className="rounded-3xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-700/40 p-3.5 space-y-2">
+                <p className="text-xs font-extrabold text-[#14532D] dark:text-emerald-300">
+                  How to Do {currentSalahStep.title}
+                </p>
+                <ol className="space-y-1.5">
+                  {postureInfo.simpleSteps.map((cueText, cIdx) => (
+                    <li
+                      key={cIdx}
+                      className="flex items-start gap-2 text-xs text-[var(--text-primary)] leading-snug"
+                    >
+                      <span className="w-5 h-5 rounded-full bg-[#14532D] text-[#FDE68A] text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                        {cIdx + 1}
+                      </span>
+                      <span className="font-semibold">{cueText}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              {/* Arabic Recitation, Transliteration & Clear Meaning */}
               <div className="rounded-3xl bg-[var(--bg-surface)] p-4 shadow-xs border border-[var(--border-subtle)] text-center space-y-2">
                 <p className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
-                  Step {currentSalahStep.step}: {currentSalahStep.title}
+                  Step {currentSalahStep.step}: What to Say
                 </p>
                 <p className="text-sm font-extrabold text-[var(--text-primary)] leading-snug">
                   {currentSalahStep.kidsDesc}
@@ -2291,6 +3784,11 @@ export const KidsWorldView: React.FC = () => {
                 <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 italic">
                   {currentSalahStep.transliteration}
                 </p>
+                {currentSalahStep.meaning && (
+                  <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-subtle)] rounded-2xl px-3 py-2 leading-relaxed">
+                    {currentSalahStep.meaning}
+                  </p>
+                )}
               </div>
 
               {/* Demonstrate Step Check on final step */}
@@ -2618,35 +4116,106 @@ export const KidsWorldView: React.FC = () => {
           !activeQuiz || storyQuizPicked === activeQuiz.correctIndex;
 
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 7: Kids Stories with 49 Multi-Scene Interactive Storybooks, Persistent IndexedDB Human Voice Caching, Qari Verses & Quizzes */}
-            <div className="bg-[var(--bg-app)] text-[var(--text-primary)]">
-              <MobileStatusBar time="9:41" light={resolvedTheme === 'dark'} />
-              <div className="flex items-center justify-between px-4 pt-1 pb-2">
-                <ScreenBackButton
-                  variant="kids"
-                  label={activeStory ? 'Back to Stories' : 'Back'}
-                />
-                <div className="text-center max-w-[60%]">
-                  <h1 className="text-base font-extrabold text-[var(--text-primary)] truncate">
-                    {activeLocalizedTitle}
-                  </h1>
-                  {activeStory && (
-                    <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                      {currentScene?.sceneLabel || `Scene ${storyPageIdx + 1}`} · {storyPageIdx + 1}/{totalStoryScenes}
-                    </p>
-                  )}
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 7: Kids Islamic Stories Storybook Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-3.5">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1">
+                  <ScreenBackButton
+                    variant="light"
+                    label={activeStory ? 'Stories' : 'Back'}
+                  />
+                  <div className="flex items-center gap-2 min-w-0 max-w-[58%]">
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+                      <img
+                        src="/assets/illustrations/kids_ref_icon_stories.webp"
+                        alt=""
+                        aria-hidden="true"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-[15px] font-black text-white truncate leading-tight">
+                        {activeLocalizedTitle}
+                      </h1>
+                      <p className="text-[11px] font-extrabold text-[#FDE68A] tabular-nums truncate">
+                        {activeStory
+                          ? `${currentScene?.sceneLabel || `Scene ${storyPageIdx + 1}`} · ${storyPageIdx + 1}/${totalStoryScenes}`
+                          : `${KIDS_STORIES.length} Illustrated Tales`}
+                      </p>
+                    </div>
+                  </div>
+                  <SleepTimerTriggerButton
+                    compact
+                    onClick={() => setKidsSleepSheetOpen(true)}
+                  />
                 </div>
-                <SleepTimerTriggerButton
-                  compact
-                  onClick={() => setKidsSleepSheetOpen(true)}
-                />
               </div>
             </div>
 
             <div className="px-4 space-y-3">
               {!activeStory && (
                 <>
+                  {/* Tarbiyah Studio Quick Entry: Child-as-Hero Bedtime Stories & Safe Ask About Islam */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setHeroStoryModalOpen(true);
+                      }}
+                      className="min-h-[72px] rounded-2xl bg-gradient-to-br from-[#0F3D24] via-[#14532D] to-[#1A6338] text-white border border-[#DFB958]/55 px-4 py-3 text-left shadow-sm flex items-center justify-between gap-2.5 active:scale-[0.98] transition"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-extrabold text-[#FDE68A]">
+                          100% Music-Free Bedtime
+                        </p>
+                        <p className="text-sm font-extrabold text-white truncate">
+                          Make {activeChild.name} the Hero
+                        </p>
+                        <p className="text-[11px] text-emerald-100/90 truncate">
+                          Personalized Quran moral story
+                        </p>
+                      </div>
+                      <div className="w-10 h-10 rounded-xl bg-[#FDE073]/20 border border-[#FDE073]/40 flex items-center justify-center text-[#FDE073] shrink-0">
+                        <Moon className="w-5 h-5" />
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setAskIslamModalOpen(true);
+                      }}
+                      className="min-h-[72px] rounded-2xl bg-[var(--bg-surface)] border border-emerald-300/80 dark:border-emerald-700/50 px-4 py-3 text-left shadow-xs flex items-center justify-between gap-2.5 active:scale-[0.98] transition"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                          Safe Kids Q&A Companion
+                        </p>
+                        <p className="text-sm font-extrabold text-[var(--text-primary)] truncate">
+                          Ask Mizo About Islam
+                        </p>
+                        <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                          Curious faith questions for age {activeChild.age}
+                        </p>
+                      </div>
+                      <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-[#14532D] dark:text-emerald-200 flex items-center justify-center shrink-0">
+                        <Sparkles className="w-5 h-5" />
+                      </div>
+                    </button>
+                  </div>
+
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                     {(['Featured', 'All', 'Prophets', 'Companions', 'Akhlaq'] as const).map((cat) => (
                       <button
@@ -3601,6 +5170,7 @@ export const KidsWorldView: React.FC = () => {
       }
 
       case 'adventure_map': {
+        const completedStoryCount = activeChild.completedStoryIds?.length || 0;
         const islandPins = [
           {
             num: 8,
@@ -3611,6 +5181,7 @@ export const KidsWorldView: React.FC = () => {
             left: '58%',
             pinBg: 'from-amber-300 to-amber-500 text-emerald-950',
             requiredStars: 15,
+            isMilestoneCompleted: activeChild.stars >= 15,
           },
           {
             num: 7,
@@ -3621,6 +5192,7 @@ export const KidsWorldView: React.FC = () => {
             left: '28%',
             pinBg: 'from-amber-300 to-amber-500 text-emerald-950',
             requiredStars: 10,
+            isMilestoneCompleted: activeChild.stars >= 10 && completedStoryCount > 0,
           },
           {
             num: 5,
@@ -3631,6 +5203,7 @@ export const KidsWorldView: React.FC = () => {
             left: '64%',
             pinBg: 'from-emerald-400 to-emerald-600 text-white',
             requiredStars: 5,
+            isMilestoneCompleted: activeChild.stars >= 5 && activeChild.questStepsCompleted.salah,
           },
           {
             num: 3,
@@ -3641,6 +5214,7 @@ export const KidsWorldView: React.FC = () => {
             left: '30%',
             pinBg: 'from-amber-300 to-amber-500 text-emerald-950',
             requiredStars: 0,
+            isMilestoneCompleted: activeChild.questStepsCompleted.dua,
           },
           {
             num: 2,
@@ -3651,6 +5225,8 @@ export const KidsWorldView: React.FC = () => {
             left: '66%',
             pinBg: 'from-amber-300 to-amber-500 text-emerald-950',
             requiredStars: 0,
+            isMilestoneCompleted:
+              activeChild.questStepsCompleted.quran || activeChild.completedSurahs.length > 0,
           },
           {
             num: 1,
@@ -3661,6 +5237,7 @@ export const KidsWorldView: React.FC = () => {
             left: '42%',
             pinBg: 'from-amber-300 to-amber-500 text-emerald-950',
             requiredStars: 0,
+            isMilestoneCompleted: completedStepsCount >= 1 || activeChild.questStepsCompleted.family,
           },
         ];
 
@@ -3679,7 +5256,7 @@ export const KidsWorldView: React.FC = () => {
             <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#07182E]/90 via-[#07182E]/50 to-transparent" />
 
             <div className="relative z-10">
-              <MobileStatusBar time="9:41" light />
+              <MobileStatusBar light />
               <div className="flex items-center justify-between px-4 pt-1 pb-2">
                 <ScreenBackButton variant="light" label="Back" />
                 <div className="text-center">
@@ -3733,7 +5310,10 @@ export const KidsWorldView: React.FC = () => {
                   <motion.button
                     key={pin.num}
                     type="button"
-                    onClick={() => setSelectedIslandNum(pin.num)}
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setSelectedIslandNum(pin.num);
+                    }}
                     style={{ top: pin.top, left: pin.left }}
                     animate={{
                       y: [0, -5, 0],
@@ -3750,9 +5330,14 @@ export const KidsWorldView: React.FC = () => {
                     <span
                       className={`w-9 h-9 rounded-full bg-gradient-to-b ${pin.pinBg} border-2 ${
                         isSelectedPin ? 'border-amber-200 ring-4 ring-amber-400/60' : 'border-white'
-                      } font-extrabold text-xs flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.5)] tabular-nums shrink-0`}
+                      } font-extrabold text-xs flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.5)] tabular-nums shrink-0 relative`}
                     >
                       {isUnlocked ? pin.num : <Lock className="w-3.5 h-3.5" />}
+                      {pin.isMilestoneCompleted && (
+                        <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#16A34A] border border-white text-white flex items-center justify-center shadow-xs">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
                     </span>
                     <span className="px-3 py-1 rounded-full bg-[#091E3A]/90 border border-amber-300/75 text-white text-[11px] font-extrabold whitespace-nowrap shadow-lg backdrop-blur-xs flex items-center gap-1.5">
                       <span>{pin.title}</span>
@@ -3781,10 +5366,16 @@ export const KidsWorldView: React.FC = () => {
                         mood="happy"
                       />
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <h3 className="text-sm font-extrabold text-amber-300">
                             {activeIsland.title}
                           </h3>
+                          {activeIsland.isMilestoneCompleted && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 text-[11px] font-extrabold inline-flex items-center gap-1">
+                              <Check className="w-3 h-3 stroke-[3]" />
+                              Milestone
+                            </span>
+                          )}
                           {activeChild.stars < activeIsland.requiredStars && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300 text-amber-200 text-[11px] font-extrabold">
                               Requires {activeIsland.requiredStars} ★
@@ -3797,7 +5388,18 @@ export const KidsWorldView: React.FC = () => {
                     {activeChild.stars >= activeIsland.requiredStars ? (
                       <button
                         type="button"
-                        onClick={() => setKidsRoute(activeIsland.route)}
+                        onClick={() => {
+                          if (
+                            activeIsland.isMilestoneCompleted &&
+                            !celebratedIslandNums.includes(activeIsland.num)
+                          ) {
+                            setCelebratedIslandNums((prev) => [...prev, activeIsland.num]);
+                            void triggerAdventureMilestoneHaptic();
+                          } else {
+                            void triggerSelectionHaptic();
+                          }
+                          setKidsRoute(activeIsland.route);
+                        }}
                         className="px-4 py-2 rounded-full bg-[#22C55E] text-emerald-950 font-extrabold text-xs shrink-0 shadow-md"
                       >
                         Enter →
@@ -3829,15 +5431,44 @@ export const KidsWorldView: React.FC = () => {
         const currentQ = kidsQuiz.questions[quizQIdx] || kidsQuiz.questions[0];
 
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 9: Kids Daily Quiz matching Reference */}
-            <MobileStatusBar time="9:41" light={resolvedTheme === 'dark'} />
-            <div className="flex items-center justify-between px-4 pt-1 pb-3">
-              <ScreenBackButton variant="kids" label="Back" />
-              <h1 className="text-base font-extrabold text-[var(--text-primary)]">Daily Quiz</h1>
-              <span className="text-xs font-extrabold text-[var(--text-muted)] tabular-nums">
-                {quizQIdx + 1}/{kidsQuiz.questions.length}
-              </span>
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 9: Kids Fun Games & Daily Quiz Storybook Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-4">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1">
+                  <ScreenBackButton variant="light" label="Back" />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+                      <img
+                        src="/assets/illustrations/kids_ref_icon_games.webp"
+                        alt=""
+                        aria-hidden="true"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-[15px] font-black text-white leading-tight truncate">
+                        Fun Games &amp; Quiz
+                      </h1>
+                      <p className="text-[11px] font-extrabold text-[#FDE68A] tabular-nums">
+                        Question {quizQIdx + 1} of {kidsQuiz.questions.length}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="min-w-[44px] h-10 px-2.5 rounded-full bg-black/25 border border-[#FDE68A]/50 flex items-center justify-center text-[#FDE68A] text-xs font-extrabold tabular-nums shrink-0">
+                    {quizQIdx + 1}/{kidsQuiz.questions.length}
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div className="px-4 space-y-4">
@@ -3864,6 +5495,7 @@ export const KidsWorldView: React.FC = () => {
                         setQuizSelected(idx);
                         if (isCorrect) {
                           setKidsQuizScore((s) => s + 1);
+                          void triggerQuizCorrectHaptic();
                         } else {
                           addNeedsPracticeItem(
                             currentQ.pillar === 'history' ? 'quran' : currentQ.pillar,
@@ -3923,6 +5555,7 @@ export const KidsWorldView: React.FC = () => {
                       childId: activeChild.id,
                     });
                     completeKidsQuestStep('quiz', 'Daily Quiz Completed');
+                    void triggerAdventureMilestoneHaptic();
                     setQuizQIdx(0);
                     setQuizSelected(null);
                     setKidsQuizScore(0);
@@ -3948,16 +5581,16 @@ export const KidsWorldView: React.FC = () => {
 
         return (
           <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 10: Today's Good Deed with 3D Ayaan Watering Plant matching Reference */}
-            <div className="relative overflow-hidden rounded-b-[28px] bg-[#92400E] text-white shadow-md">
-              <MobileStatusBar time="9:41" light />
-              <div className="flex items-center justify-between px-4 pt-1 pb-2">
+            {/* Screen 10: Today's Good Deed with 3D Ayaan Watering Plant matching Signature Emerald-Gold Theme */}
+            <div className="relative overflow-hidden rounded-b-[28px] bg-gradient-to-b from-[#072B1B] via-[#0E3F24] to-[#14532D] border-b border-[#DFB958]/45 text-white shadow-[0_8px_24px_rgba(7,32,20,0.22)]">
+              <MobileStatusBar light />
+              <div className="flex items-center justify-between px-4 pt-1 pb-2.5">
                 <ScreenBackButton variant="light" label="Back" />
-                <h1 className="text-base font-extrabold">{t('todays_good_deed')}</h1>
+                <h1 className="text-base font-extrabold tracking-tight">{t('todays_good_deed')}</h1>
                 <button
                   type="button"
                   onClick={() => setSelectedDeedIdx((i) => (i + 1) % deedPrompts.length)}
-                  className="w-11 h-11 rounded-full bg-black/20 flex items-center justify-center text-amber-200"
+                  className="w-11 h-11 rounded-full bg-white/12 border border-[#DFB958]/40 flex items-center justify-center text-[#FDE68A] active:scale-95 transition"
                   title="Another Good Deed Idea"
                 >
                   <RefreshCw className="w-4 h-4" />
@@ -3979,8 +5612,8 @@ export const KidsWorldView: React.FC = () => {
                 {activeDeedPrompt}
               </h2>
 
-              <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/40 rounded-xl px-3 py-1.5">
-                Parent Hub Verification: Mom or Dad can confirm your Good Deed in Parent Hub!
+              <p className="text-xs font-medium text-[var(--text-secondary)] max-w-xs mx-auto leading-relaxed">
+                Parent Hub Verification · Mom or Dad can confirm your Good Deed in Parent Hub.
               </p>
 
               <div className="space-y-2.5 pt-1">
@@ -4010,7 +5643,22 @@ export const KidsWorldView: React.FC = () => {
       }
 
       case 'family_challenge': {
+        const todayBarakahKey = getLocalDateKeyForBarakah();
+        const sharedDailyChallenge = getTodaysFamilyChallenge(todayBarakahKey);
+        const barakahState = loadFamilyBarakahState();
+        const parentDidPartToday = isAdultFamilyBarakahDone(barakahState, todayBarakahKey);
+        const childDidPartToday = isChildFamilyBarakahDone(
+          barakahState,
+          activeChild.id,
+          todayBarakahKey
+        );
+        const familyStreakDays = computeFamilyBarakahStreak(
+          barakahState.completedTogetherDates,
+          todayBarakahKey
+        );
+
         const familyPrompts = [
+          sharedDailyChallenge.kidsPrompt,
           'Help set the table for today’s meal.',
           'Recite Dua Before Eating together with your family.',
           'Say Assalamu Alaikum first to everyone at home.',
@@ -4019,16 +5667,16 @@ export const KidsWorldView: React.FC = () => {
 
         return (
           <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 11: Family Challenge with 3D Ayaan & Father Setting Table matching Reference */}
-            <div className="relative overflow-hidden rounded-b-[28px] bg-sky-800 text-white shadow-md">
-              <MobileStatusBar time="9:41" light />
-              <div className="flex items-center justify-between px-4 pt-1 pb-2">
+            {/* Screen 11: Family Challenge synced with Adult Home Family Barakah */}
+            <div className="relative overflow-hidden rounded-b-[28px] bg-gradient-to-b from-[#072B1B] via-[#0E3F24] to-[#14532D] border-b border-[#DFB958]/45 text-white shadow-[0_8px_24px_rgba(7,32,20,0.22)]">
+              <MobileStatusBar light />
+              <div className="flex items-center justify-between px-4 pt-1 pb-2.5">
                 <ScreenBackButton variant="light" label="Back" />
-                <h1 className="text-base font-extrabold">{t('family_challenge')}</h1>
+                <h1 className="text-base font-extrabold tracking-tight">{t('family_challenge')}</h1>
                 <button
                   type="button"
                   onClick={() => setSelectedFamilyIdx((i) => (i + 1) % familyPrompts.length)}
-                  className="w-11 h-11 rounded-full bg-black/20 flex items-center justify-center text-amber-200"
+                  className="w-11 h-11 rounded-full bg-white/12 border border-[#DFB958]/40 flex items-center justify-center text-[#FDE68A] active:scale-95 transition"
                   title="Switch Family Challenge"
                 >
                   <RefreshCw className="w-4 h-4" />
@@ -4045,31 +5693,115 @@ export const KidsWorldView: React.FC = () => {
               </div>
             </div>
 
-            <div className="px-5 pt-6 text-center space-y-5">
-              <h2 className="text-lg font-extrabold text-[var(--text-primary)] leading-snug max-w-[250px] mx-auto">
-                {activeFamilyPrompt}
-              </h2>
+            <div className="px-5 pt-5 text-center space-y-4">
+              {/* Live Parent -> Kid Shabash & Dua Blessing Card */}
+              {latestParentBlessing && (
+                <div className="rounded-3xl bg-gradient-to-br from-[#0F4B2E] via-[#14532D] to-[#0B331E] text-white border border-[#DFB958]/70 p-4 text-left space-y-2.5 shadow-md">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#FDE68A] inline-flex items-center gap-1.5">
+                      <Heart className="w-4 h-4 text-rose-300 fill-rose-300/30 shrink-0" />
+                      <span>Special Dua from {latestParentBlessing.senderName}!</span>
+                    </span>
+                    <span className="text-xs font-extrabold text-[#FDE68A] tabular-nums">
+                      +{latestParentBlessing.bonusStars} ★
+                    </span>
+                  </div>
+                  <p className="text-sm font-extrabold text-white leading-snug">
+                    {latestParentBlessing.title}
+                  </p>
+                  <p className="text-xs text-emerald-100/95 leading-relaxed">
+                    {latestParentBlessing.message}
+                  </p>
+                  <div className="rounded-2xl bg-white/10 border border-white/15 p-3 text-right space-y-1">
+                    <p dir="rtl" className="font-arabic text-xl font-bold text-[#FEF3C7]">
+                      {latestParentBlessing.duaArabic}
+                    </p>
+                    <p dir="ltr" className="text-xs text-emerald-100/90 text-left">
+                      {latestParentBlessing.duaMeaning}
+                    </p>
+                  </div>
+                  {!latestParentBlessing.seenAtIso && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markParentBlessingSeen(latestParentBlessing.id);
+                        setLatestParentBlessing(getLatestParentBlessingForChild(activeChild.id));
+                        completeKidsQuestStep('family', `Parent Dua: ${latestParentBlessing.title}`);
+                        void triggerAdventureMilestoneHaptic();
+                        if (!isAudioMuted) playGentleCelebrationChime('star');
+                        showKidsToast(`Ameen! Accepted ${latestParentBlessing.senderName}'s Dua!`);
+                      }}
+                      className="w-full min-h-[46px] rounded-full bg-gradient-to-b from-[#FCE18A] to-[#EAB308] text-[#0F291E] text-xs font-extrabold active:scale-95 transition"
+                    >
+                      Ameen! Thank You {latestParentBlessing.senderName} ★
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Live Adult <-> Kids Family Sync Status Banner */}
+              {(parentDidPartToday || familyStreakDays > 0) && (
+                <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/45 border border-emerald-300 dark:border-emerald-700/50 p-3 text-left flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#14532D] dark:text-emerald-200">
+                      {parentDidPartToday && childDidPartToday
+                        ? 'Completed Together Today!'
+                        : parentDidPartToday
+                          ? 'Mom/Dad finished their part!'
+                          : 'Shared Family Barakah Challenge'}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {parentDidPartToday && !childDidPartToday
+                        ? 'Tap "I Did It!" below to grow your Family Streak!'
+                        : familyStreakDays > 0
+                          ? `Family Barakah Streak: ${familyStreakDays} day${familyStreakDays > 1 ? 's' : ''} together`
+                          : sharedDailyChallenge.title}
+                    </p>
+                  </div>
+                  {familyStreakDays > 0 && (
+                    <span className="shrink-0 px-2.5 py-1 rounded-full bg-[#14532D] text-amber-300 text-xs font-extrabold tabular-nums">
+                      {familyStreakDays}d
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                {selectedFamilyIdx === 0 && (
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#14532D] dark:text-amber-300">
+                    Today&apos;s Shared Family Sunnah
+                  </p>
+                )}
+                <h2 className="text-lg font-extrabold text-[var(--text-primary)] leading-snug max-w-[290px] mx-auto">
+                  {activeFamilyPrompt}
+                </h2>
+              </div>
 
               <button
                 type="button"
                 onClick={() => {
+                  const barakahRes = markChildFamilyBarakahDone(activeChild.id, todayBarakahKey);
                   submitKidsGoodDeed(
                     `Family Challenge: ${activeFamilyPrompt}`,
                     'Completed with family'
                   );
                   completeKidsQuestStep('family', 'Family Challenge');
-                  showKidsToast('MashaAllah! Family Challenge recorded!');
+                  showKidsToast(
+                    barakahRes.newlyCompletedTogether
+                      ? 'MashaAllah! You and your parent completed Today’s Family Barakah together!'
+                      : 'MashaAllah! Family Challenge recorded!'
+                  );
                   setKidsRoute('mission_complete');
                 }}
-                className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#16A34A] to-[#15803D] text-white font-extrabold text-sm shadow-md"
+                className="w-full min-h-[48px] py-3.5 rounded-full bg-gradient-to-r from-[#16A34A] to-[#15803D] text-white font-extrabold text-sm shadow-md active:scale-[0.98] transition"
               >
                 I Did It!
               </button>
 
-              <div className="rounded-2xl bg-[#FEF3C7] dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/40 p-3.5 text-xs text-amber-950 dark:text-amber-200 font-bold flex items-center gap-2">
+              <div className="rounded-2xl bg-[#FEF3C7] dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/40 p-3.5 text-xs text-amber-950 dark:text-amber-200 font-bold flex items-center gap-2 text-left">
                 <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
                 <span>
-                  <strong>Tip:</strong> A small act of kindness can make a big difference.
+                  <strong>Sunnah Tip:</strong> {sharedDailyChallenge.sunnahTip}
                 </span>
               </div>
             </div>
@@ -4082,7 +5814,7 @@ export const KidsWorldView: React.FC = () => {
           <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
             {/* Screen 12: Mission Complete with 3 Stars & 3D Ayaan + Ayla matching Reference */}
             <div className="relative overflow-hidden rounded-b-[32px] bg-[#0F3826] text-white shadow-lg">
-              <MobileStatusBar time="9:41" light />
+              <MobileStatusBar light />
               <div className="flex items-center justify-between px-4 pt-1 pb-2 relative z-10">
                 <ScreenBackButton variant="light" label="Back" />
                 <h1 className="text-base font-extrabold">Mission Complete</h1>
@@ -4134,14 +5866,29 @@ export const KidsWorldView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setKidsRoute('kids_progress')}
-                  className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#16A34A] to-[#15803D] text-white font-extrabold text-sm shadow-md"
+                  className="w-full min-h-[48px] py-3.5 rounded-full bg-gradient-to-r from-[#16A34A] to-[#15803D] text-white font-extrabold text-sm shadow-md active:scale-[0.98] transition"
                 >
                   See What I Learned →
                 </button>
                 <button
                   type="button"
+                  onClick={() =>
+                    triggerQuestShower({
+                      intensity: 'grand',
+                      overlayOnly: true,
+                      chime: 'lesson_complete',
+                      force: true,
+                    })
+                  }
+                  className="w-full min-h-[48px] py-3 rounded-full bg-amber-100 dark:bg-amber-900/40 border border-amber-300 dark:border-amber-600/50 text-amber-900 dark:text-amber-200 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-300" />
+                  <span>Shower Stars Again</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setKidsRoute('kids_home')}
-                  className="w-full py-3 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-extrabold text-xs"
+                  className="w-full min-h-[48px] py-3 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-extrabold text-xs active:scale-[0.98] transition"
                 >
                   Keep Exploring
                 </button>
@@ -4159,20 +5906,48 @@ export const KidsWorldView: React.FC = () => {
         const confirmedDeedsCount = periodStats.confirmedDeedsCount;
 
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 13: My Progress (Kids) matching Reference */}
-            <MobileStatusBar time="9:41" light={resolvedTheme === 'dark'} />
-            <div className="flex items-center justify-between px-4 pt-1 pb-3">
-              <ScreenBackButton variant="kids" label="Back" />
-              <h1 className="text-base font-extrabold text-[var(--text-primary)]">My Progress</h1>
-              <button
-                type="button"
-                onClick={() => setKidsRoute('needs_practice')}
-                className="w-11 h-11 rounded-full bg-[var(--bg-subtle)] flex items-center justify-center"
-                title="Needs Practice"
-              >
-                <RefreshCw className="w-4 h-4 text-[var(--text-secondary)]" />
-              </button>
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 13: My Progress (Kids) — Unified Emerald-Gold Storybook Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-4">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1">
+                  <ScreenBackButton variant="light" label="Back" />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+                      <Trophy className="w-5 h-5 text-amber-500" />
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-[15px] font-black text-white truncate leading-tight">
+                        My Progress
+                      </h1>
+                      <p className="text-[11px] font-extrabold text-[#FDE68A] tabular-nums">
+                        {activeChild.name} · {activeChild.stars} ★ · {activeChild.streakDays}d Streak
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setKidsRoute('needs_practice');
+                    }}
+                    className="w-11 h-11 rounded-full bg-black/25 border border-[#FDE68A]/50 text-[#FDE68A] flex items-center justify-center shrink-0 active:scale-95 transition"
+                    title="Needs Practice"
+                    aria-label="Open Needs Practice"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="px-4 space-y-4">
@@ -4224,6 +5999,48 @@ export const KidsWorldView: React.FC = () => {
                 </div>
               </div>
 
+              {/* Safe Kids Tarbiyah Extras (Ask Mizo & Hero Stories) */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void triggerSelectionHaptic();
+                    setAskIslamModalOpen(true);
+                  }}
+                  className="min-h-[60px] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-left flex items-center gap-2.5 shadow-2xs active:scale-[0.98] transition"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-[#14532D] dark:text-emerald-200 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[var(--text-primary)] truncate">
+                      Ask About Islam
+                    </p>
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">Safe Q&A</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void triggerSelectionHaptic();
+                    setHeroStoryModalOpen(true);
+                  }}
+                  className="min-h-[60px] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-left flex items-center gap-2.5 shadow-2xs active:scale-[0.98] transition"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <Moon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[var(--text-primary)] truncate">
+                      Hero Stories
+                    </p>
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                      Starring {activeChild.name}
+                    </p>
+                  </div>
+                </button>
+              </div>
+
               {/* Good Deeds & Sync Status Summary */}
               <div className="rounded-2xl bg-[var(--bg-surface)] p-3.5 border border-[var(--border-subtle)] flex items-center justify-between">
                 <div>
@@ -4269,15 +6086,39 @@ export const KidsWorldView: React.FC = () => {
         const firstItem = unresolved[0];
 
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 14: Let's Practice! with 3D Ayla Illustration matching Reference */}
-            <MobileStatusBar time="9:41" light={resolvedTheme === 'dark'} />
-            <div className="flex items-center justify-between px-4 pt-1 pb-2">
-              <ScreenBackButton variant="kids" label="Back" />
-              <h1 className="text-base font-extrabold text-[var(--text-primary)]">{t('lets_practice')}</h1>
-              <span className="px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 text-xs font-extrabold tabular-nums">
-                {unresolved.length}
-              </span>
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 14: Let's Practice! — Unified Emerald-Gold Storybook Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md mb-3">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1">
+                  <ScreenBackButton variant="light" label="Back" />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+                      <Sparkles className="w-5 h-5 text-amber-500" />
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-[15px] font-black text-white truncate leading-tight">
+                        {t('lets_practice')}
+                      </h1>
+                      <p className="text-[11px] font-extrabold text-[#FDE68A]">
+                        Gentle Review with Ayla
+                      </p>
+                    </div>
+                  </div>
+                  <span className="min-w-[44px] h-10 px-2.5 rounded-full bg-black/25 border border-[#FDE68A]/50 text-[#FDE68A] text-xs font-extrabold tabular-nums flex items-center justify-center shrink-0">
+                    {unresolved.length}
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div className="px-4 pt-2 text-center space-y-4">
@@ -4389,34 +6230,59 @@ export const KidsWorldView: React.FC = () => {
         const inspectedBadge =
           KIDS_BADGES_CATALOG.find((b) => b.id === selectedBadgeId) || KIDS_BADGES_CATALOG[0];
         return (
-          <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full">
-            {/* Screen 15: My Badges matching Reference */}
-            <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] text-white rounded-b-[28px] pb-4 shadow-md">
-              <MobileStatusBar time="9:41" light />
-              <div className="flex items-center justify-between px-4 pt-1 pb-3">
-                <ScreenBackButton variant="light" label="Back" />
-                <h1 className="text-base font-extrabold">{t('my_badges')}</h1>
-                <Trophy className="w-5 h-5 text-amber-300" />
-              </div>
+          <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip">
+            {/* Screen 15: My Badges — Unified Emerald-Gold Trophy Case Header */}
+            <div className="relative overflow-hidden bg-gradient-to-b from-[#0E3F24] via-[#14532D] to-[#1A6539] text-white rounded-b-[28px] border-b border-[#DFB958]/45 pb-4 shadow-md">
+              <img
+                src="/assets/illustrations/adult_mosque_banner.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none select-none"
+              />
+              <div className="relative z-10">
+                <MobileStatusBar light />
+                <div className="flex items-center justify-between gap-2 px-4 pt-1 pb-3">
+                  <ScreenBackButton variant="light" label="Back" />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFFDF6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+                      <Trophy className="w-5 h-5 text-amber-500" />
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-[15px] font-black text-white truncate leading-tight">
+                        {t('my_badges')}
+                      </h1>
+                      <p className="text-[11px] font-extrabold text-[#FDE68A] tabular-nums">
+                        {activeChild.earnedBadgeIds.length} of {KIDS_BADGES_CATALOG.length} Unlocked ★
+                      </p>
+                    </div>
+                  </div>
+                  <div className="min-w-[44px] h-10 px-2.5 rounded-full bg-black/25 border border-[#FDE68A]/50 text-[#FDE68A] text-xs font-extrabold tabular-nums flex items-center justify-center shrink-0">
+                    {activeChild.stars} ★
+                  </div>
+                </div>
 
-              <div className="mx-4 grid grid-cols-2 gap-1.5 bg-black/25 p-1 rounded-full">
-                {(['Badges', 'Certificates'] as const).map((tabName) => (
-                  <button
-                    key={tabName}
-                    type="button"
-                    onClick={() => {
-                      setBadgeTab(tabName);
-                      if (tabName === 'Certificates') setKidsRoute('certificate');
-                    }}
-                    className={`py-1.5 rounded-full text-xs font-extrabold transition ${
-                      badgeTab === tabName
-                        ? 'bg-amber-400 text-emerald-950 shadow-2xs'
-                        : 'text-emerald-100/85 hover:text-white'
-                    }`}
-                  >
-                    {tabName}
-                  </button>
-                ))}
+                <div className="mx-4 grid grid-cols-2 gap-1.5 bg-black/25 border border-[#FDE68A]/25 p-1 rounded-full">
+                  {(['Badges', 'Certificates'] as const).map((tabName) => (
+                    <button
+                      key={tabName}
+                      type="button"
+                      onClick={() => {
+                        void triggerSelectionHaptic();
+                        setBadgeTab(tabName);
+                        if (tabName === 'Certificates') setKidsRoute('certificate');
+                      }}
+                      className={`min-h-[38px] rounded-full text-xs font-extrabold transition ${
+                        badgeTab === tabName
+                          ? 'bg-gradient-to-b from-[#FDE047] to-[#F5B921] text-[#0F3D23] shadow-2xs'
+                          : 'text-emerald-100/85 hover:text-white'
+                      }`}
+                    >
+                      {tabName}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -4487,7 +6353,7 @@ export const KidsWorldView: React.FC = () => {
         return (
           <div className="pb-24 bg-[#0F3826] min-h-full text-white">
             {/* Screen 16: Certificate (Share / Print) matching Reference */}
-            <MobileStatusBar time="9:41" light />
+            <MobileStatusBar light />
             <div className="flex items-center justify-between px-4 pt-1 pb-3">
               <ScreenBackButton variant="light" label="Back" />
               <h1 className="text-base font-extrabold">Certificate</h1>
@@ -4569,6 +6435,100 @@ export const KidsWorldView: React.FC = () => {
               </div>
             </div>
           </div>
+        );
+      }
+
+      case 'arabic_learn': {
+        return (
+          <ArabicWordAdventureView
+            child={activeChild}
+            language={language}
+            isAudioMuted={isAudioMuted}
+            initialSubScreen={arabicInitialSubScreen}
+            onBackToKidsHome={() => {
+              setArabicInitialSubScreen('home');
+              setKidsRoute('kids_home');
+            }}
+            onAwardStars={({ stars, activityTitle, wordId, celebrate }) => {
+              if (stars > 0) {
+                updateChildProfile(activeChild.id, {
+                  stars: activeChild.stars + stars,
+                  pillarProgress: {
+                    ...activeChild.pillarProgress,
+                    quranLessons: activeChild.pillarProgress.quranLessons + 1,
+                  },
+                });
+                logLearningEvent(
+                  'vocab_mastered',
+                  wordId ? `arabic_adv_${wordId}` : `arabic_adv_${Date.now()}`,
+                  activityTitle,
+                  'kids',
+                  activeChild.id,
+                  stars
+                );
+                if (celebrate) {
+                  triggerQuestShower({
+                    intensity: stars >= 5 ? 'grand' : 'step',
+                    overlayOnly: stars < 5,
+                    title: 'Mashallah!',
+                    subtitle: activityTitle,
+                    starsEarned: stars,
+                  });
+                }
+              }
+            }}
+            onTriggerToast={showKidsToast}
+          />
+        );
+      }
+
+      case 'names99_kids': {
+        return (
+          <KidsNames99Screen
+            child={activeChild}
+            language={language}
+            onBack={() => setKidsRoute('kids_home')}
+            onPlayArabic={(arabicText) => {
+              if (isAudioMuted) {
+                showKidsToast('Audio is muted. Tap the speaker icon to unmute.');
+                return;
+              }
+              void audioManager.playAudioUrl({
+                id: `kids_asma_${Date.now()}`,
+                fallbackText: arabicText,
+                fallbackLang: 'ar-SA',
+                rate: user.playbackRate || 0.92,
+                onError: (msg) => showKidsToast(msg),
+              });
+            }}
+            onAwardStars={(stars, reason) => {
+              if (stars > 0) {
+                updateChildProfile(activeChild.id, {
+                  stars: activeChild.stars + stars,
+                  pillarProgress: {
+                    ...activeChild.pillarProgress,
+                    quranLessons: activeChild.pillarProgress.quranLessons + 1,
+                  },
+                });
+                logLearningEvent(
+                  'vocab_mastered',
+                  `kids_asma_${Date.now()}`,
+                  reason,
+                  'kids',
+                  activeChild.id,
+                  stars
+                );
+                triggerQuestShower({
+                  intensity: stars >= 5 ? 'grand' : 'step',
+                  overlayOnly: stars < 5,
+                  title: 'MashaAllah!',
+                  subtitle: reason,
+                  starsEarned: stars,
+                });
+              }
+            }}
+            onToast={showKidsToast}
+          />
         );
       }
 
@@ -4672,7 +6632,7 @@ export const KidsWorldView: React.FC = () => {
         aria-labelledby="kids-screen-time-lock-title"
         className="min-h-dvh flex-1 flex flex-col justify-between bg-[#0F3826] text-white p-5 select-none"
       >
-        <MobileStatusBar time="9:41" light />
+        <MobileStatusBar light />
 
         <div className="space-y-4 my-auto py-2">
           <div className="text-center space-y-2">
@@ -4951,12 +6911,12 @@ export const KidsWorldView: React.FC = () => {
         </AnimatePresence>
       </div>
 
-      {/* Kids Bottom Navigation — Clean 5-Tab Structure (Home · Qaida · Stories · Map · Stars) */}
+      {/* Kids Bottom Navigation — Floating Deep-Emerald Golden-Ring Pill Dock matching Reference */}
       <nav
         aria-label="Kids World Navigation"
-        className="sticky bottom-0 left-0 right-0 z-30 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] px-2 pt-1.5 pb-safe shadow-[0_-6px_20px_rgba(0,0,0,0.08)]"
+        className="sticky bottom-0 left-0 right-0 z-30 px-3 pt-1.5 pb-[calc(0.55rem+env(safe-area-inset-bottom))] pointer-events-none"
       >
-        <div className="grid grid-cols-5 items-center max-w-2xl mx-auto">
+        <div className="pointer-events-auto max-w-2xl mx-auto rounded-[28px] bg-gradient-to-b from-[#145531] via-[#0B3D22] to-[#072916] border border-[#2B7349]/55 shadow-[0_10px_28px_rgba(5,28,15,0.42)] px-2 py-1.5 grid grid-cols-5 items-center">
           {[
             {
               id: 'kids_home',
@@ -4972,27 +6932,27 @@ export const KidsWorldView: React.FC = () => {
             },
             {
               id: 'quran_learning',
-              label: 'Qaida',
+              label: t('quran') || 'Quran',
               icon: BookOpen,
-              match: ['quran_learning', 'recitation_practice', 'duas_learning', 'salah_learning'],
+              match: ['quran_learning', 'recitation_practice', 'duas_learning'],
+            },
+            {
+              id: 'salah_learning',
+              label: t('salah') || 'Salah',
+              icon: Moon,
+              match: ['salah_learning'],
             },
             {
               id: 'stories',
-              label: 'Stories',
+              label: kidsNavUi.navLearn,
               icon: Sparkles,
-              match: ['stories'],
-            },
-            {
-              id: 'adventure_map',
-              label: 'Map',
-              icon: Compass,
-              match: ['adventure_map'],
+              match: ['stories', 'adventure_map', 'daily_quiz', 'arabic_learn', 'names99_kids'],
             },
             {
               id: 'kids_progress',
-              label: 'Stars',
-              icon: Trophy,
-              match: ['kids_progress', 'needs_practice', 'daily_quiz', 'badges', 'certificate'],
+              label: t('more') || 'More',
+              icon: MoreHorizontal,
+              match: ['kids_progress', 'needs_practice', 'badges', 'certificate'],
             },
           ].map((nav) => {
             const Icon = nav.icon;
@@ -5001,18 +6961,21 @@ export const KidsWorldView: React.FC = () => {
               <button
                 key={nav.id}
                 type="button"
-                onClick={() => setKidsRoute(nav.id as any)}
+                onClick={() => {
+                  void triggerSelectionHaptic();
+                  setKidsRoute(nav.id as any);
+                }}
                 aria-current={active ? 'page' : undefined}
-                className="flex flex-col items-center justify-center py-0.5 min-h-[52px] transition active:scale-95"
+                className="flex flex-col items-center justify-center min-h-[54px] transition active:scale-95"
               >
                 <div
-                  className={`px-3.5 py-1.5 rounded-2xl flex flex-col items-center justify-center transition ${
+                  className={`min-w-[58px] px-2.5 py-1.5 rounded-[20px] flex flex-col items-center justify-center transition ${
                     active
-                      ? 'bg-[#16A34A]/15 dark:bg-emerald-500/20 text-[#15803D] dark:text-emerald-300 font-extrabold'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[#19663A]/85 ring-[1.5px] ring-[#F5C542] shadow-[0_0_16px_rgba(245,197,66,0.38)] text-[#FDE68A]'
+                      : 'text-emerald-50/90 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px]" />
+                  <Icon className="w-[19px] h-[19px]" />
                   <span className="text-[11px] font-bold mt-0.5 whitespace-nowrap leading-none">
                     {nav.label}
                   </span>
@@ -5029,6 +6992,17 @@ export const KidsWorldView: React.FC = () => {
         subtitle={storyCelebration.subtitle}
       />
 
+      <QuestStarsShowerCelebration
+        visible={questShower.visible}
+        burstId={questShower.burstId}
+        intensity={questShower.intensity}
+        overlayOnly={questShower.overlayOnly}
+        title={questShower.title}
+        subtitle={questShower.subtitle}
+        starsEarned={questShower.starsEarned}
+        onDismiss={() => setQuestShower((prev) => ({ ...prev, visible: false }))}
+      />
+
       <FamilyPlusPaywallModal
         open={kidsPaywallOpen}
         onClose={() => setKidsPaywallOpen(false)}
@@ -5040,6 +7014,83 @@ export const KidsWorldView: React.FC = () => {
         open={kidsSleepSheetOpen}
         onClose={() => setKidsSleepSheetOpen(false)}
         title="Bedtime Sleep Timer"
+      />
+
+      <GuidedTenMinQuestModal
+        open={guidedQuestOpen}
+        onClose={() => {
+          setGuidedQuestOpen(false);
+          setRewardRefreshNonce((n) => n + 1);
+        }}
+        child={activeChild}
+        reciterName={user.reciterName || 'Mishary Rashid Alafasy'}
+        onOpenStories={() => setKidsRoute('stories')}
+        onCompleteStep={(stepKey, activityTitle, goodDeedTitle) => {
+          completeKidsQuestStep(stepKey, activityTitle);
+          if (goodDeedTitle) {
+            submitKidsGoodDeed(
+              goodDeedTitle,
+              'Promised during today’s 10-Minute Guided Tarbiyah Quest.'
+            );
+          }
+          setRewardRefreshNonce((n) => n + 1);
+        }}
+      />
+
+      <LiveWuduSalahBuddyModal
+        open={liveBuddyModal.open}
+        initialMode={liveBuddyModal.mode}
+        onClose={() => {
+          setLiveBuddyModal((prev) => ({ ...prev, open: false }));
+          setRewardRefreshNonce((n) => n + 1);
+        }}
+        child={activeChild}
+        isAudioMuted={isAudioMuted}
+        onOpenStories={() => setKidsRoute('stories')}
+        onToast={showKidsToast}
+        onCompleteSession={(completedMode) => {
+          completeKidsQuestStep(
+            'salah',
+            completedMode === 'wudu'
+              ? 'Wudu Buddy (8 Steps Mastered)'
+              : 'Pray With Me (2-Rakaat Guided Salah)'
+          );
+          setRewardRefreshNonce((n) => n + 1);
+        }}
+      />
+
+      <PersonalizedHeroStoryModal
+        open={heroStoryModalOpen}
+        onClose={() => setHeroStoryModalOpen(false)}
+        child={activeChild}
+        hasFamilyPlus={isFamilyPlusActive(user)}
+        onRequestUpgrade={(reason) => {
+          setHeroStoryModalOpen(false);
+          openKidsPaywall(reason);
+        }}
+        onStoryFinished={(story) => {
+          completeKidsQuestStep('family', `Hero Story: ${story.title}`);
+        }}
+      />
+
+      <SafeKidsAskIslamModal
+        open={askIslamModalOpen}
+        onClose={() => setAskIslamModalOpen(false)}
+        child={activeChild}
+      />
+
+      <MadrasahHifzCheckinModal
+        open={madrasahHifzModalOpen}
+        onClose={() => {
+          setMadrasahHifzModalOpen(false);
+          setMadrasahNonce((n) => n + 1);
+        }}
+        child={activeChild}
+        reciterName={user.reciterName || 'Mishary Rashid Alafasy'}
+        onSubmitted={(updated) => {
+          completeKidsQuestStep('quran', `Madrasah Hifz Check-In: ${updated.surahName}`);
+          setMadrasahNonce((n) => n + 1);
+        }}
       />
     </div>
   );

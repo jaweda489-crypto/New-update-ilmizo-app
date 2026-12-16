@@ -1,9 +1,13 @@
 import { LanguageCode } from '../types/ilmizo';
 import {
+  LANGUAGE_STORAGE_KEY,
   LanguageOption,
   SUPPORTED_LANGUAGES,
   TranslationDictionary,
   TranslationKey,
+  isValidLanguageCode,
+  persistLanguage,
+  readPersistedLanguage,
   translationService,
 } from '../services/translationService';
 
@@ -23,5 +27,12 @@ export function loadLanguageLabels(lang: LanguageCode): TranslationDictionary {
   return translationService.loadDictionary(lang);
 }
 
-export { SUPPORTED_LANGUAGES, translationService };
+export {
+  LANGUAGE_STORAGE_KEY,
+  SUPPORTED_LANGUAGES,
+  isValidLanguageCode,
+  persistLanguage,
+  readPersistedLanguage,
+  translationService,
+};
 export type { LanguageOption, TranslationKey, TranslationDictionary };

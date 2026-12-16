@@ -21,7 +21,7 @@ export type AudioPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'e
 
 export type QuranPlaybackMode = 'single_ayah' | 'full_surah' | 'ayah_range';
 
-export type RepeatCountOption = 1 | 2 | 5 | 10 | 'infinite';
+export type RepeatCountOption = 1 | 2 | 3 | 5 | 10 | 'infinite';
 
 export interface QuranSequenceState {
   mode: QuranPlaybackMode | null;
@@ -60,8 +60,20 @@ export interface PlayAudioOptions {
   offlineUnavailableMessage?: string;
   rate?: number;
   repeat?: boolean;
+  preloadedAudio?: HTMLAudioElement;
+  preserveSequenceStatusOnEnd?: boolean;
   onEnded?: () => void;
   onError?: (message: string) => void;
+}
+
+interface PreloadedAyahEntry {
+  key: string;
+  surahNumber: number;
+  ayahNumber: number;
+  reciterEditionId: string;
+  url: string;
+  source: 'offline_downloaded' | 'online_stream';
+  audio: HTMLAudioElement | null;
 }
 
 export interface SpeakTextOptions {
@@ -189,12 +201,223 @@ class CentralizedAudioManager {
   private sessionToken = 0;
   private customDriverCleanup: (() => void) | null = null;
   private customAyahDriver: CustomAyahPlaybackDriver | null = null;
+  private preloadedAyahCache = new Map<string, PreloadedAyahEntry>();
+  private preloadInFlight = new Set<string>();
+  private finalWindowPrewarmedKey: string | null = null;
+  public readonly FINAL_PRELOAD_WINDOW_MS = 500;
   private activeSequenceOptions: {
     isOnline?: boolean;
     onAyahChange?: (surahNumber: number, ayahNumber: number) => void;
     onSequenceComplete?: () => void;
     onError?: (message: string) => void;
   } | null = null;
+
+  private makePreloadKey(reciterEditionId: string, surahNumber: number, ayahNumber: number): string {
+    return `${reciterEditionId}:${surahNumber}:${ayahNumber}`;
+  }
+
+  public getPreloadedAyahKeys(): string[] {
+    return Array.from(this.preloadedAyahCache.keys());
+  }
+
+  public getSeamlessBufferState(): {
+    preloadedKeys: string[];
+    finalWindowPrimedForKey: string | null;
+    preloadWindowMs: number;
+  } {
+    return {
+      preloadedKeys: Array.from(this.preloadedAyahCache.keys()),
+      finalWindowPrimedForKey: this.finalWindowPrewarmedKey,
+      preloadWindowMs: this.FINAL_PRELOAD_WINDOW_MS,
+    };
+  }
+
+  /**
+   * Monitors playback clock and guarantees the upcoming Ayah buffer is primed & ready
+   * during the final 500ms of the current Ayah for zero-latency continuous transitions.
+   */
+  public handleFinalWindowPreloadCheck(currentTimeSec: number, durationSec: number): boolean {
+    if (!Number.isFinite(durationSec) || durationSec <= 0 || !Number.isFinite(currentTimeSec)) {
+      return false;
+    }
+    const remainingMs = (durationSec - currentTimeSec) * 1000;
+    if (remainingMs > this.FINAL_PRELOAD_WINDOW_MS || remainingMs < 0) {
+      return false;
+    }
+
+    const seq = this.state.quranSequence;
+    if (!seq.mode || !seq.surahNumber || !seq.currentAyah || this.state.isMuted) {
+      return false;
+    }
+
+    const upcoming = this.getUpcomingAyahTargets(seq);
+    if (upcoming.length === 0) return false;
+
+    const immediateNextAyah = upcoming[0];
+    const nextKey = this.makePreloadKey(seq.reciterEditionId, seq.surahNumber, immediateNextAyah);
+    if (this.finalWindowPrewarmedKey === nextKey) {
+      return true;
+    }
+
+    const entry = this.preloadedAyahCache.get(nextKey);
+    if (entry) {
+      if (entry.audio) {
+        try {
+          entry.audio.playbackRate = this.state.playbackRate;
+          entry.audio.muted = this.state.isMuted;
+          if (entry.audio.readyState < 2) {
+            entry.audio.load();
+          } else {
+            entry.audio.currentTime = 0;
+          }
+        } catch {
+          // Ignore browser preload guard errors
+        }
+      }
+      this.finalWindowPrewarmedKey = nextKey;
+      return true;
+    }
+
+    // If somehow not yet queued, trigger immediate background preload now
+    this.scheduleUpcomingAyahPreloads();
+    return false;
+  }
+
+  private disposeAudioElement(audio: HTMLAudioElement | null | undefined): void {
+    if (!audio) return;
+    try {
+      audio.onplaying = null;
+      audio.onpause = null;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onloadstart = null;
+      audio.ontimeupdate = null;
+      audio.onloadedmetadata = null;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    } catch {
+      // Ignore cleanup errors in headless/test environments
+    }
+  }
+
+  private clearPreloadedCache(keepKeys?: Set<string>): void {
+    for (const [key, entry] of this.preloadedAyahCache.entries()) {
+      if (keepKeys && keepKeys.has(key)) continue;
+      this.disposeAudioElement(entry.audio);
+      this.preloadedAyahCache.delete(key);
+    }
+    if (!keepKeys) {
+      this.preloadInFlight.clear();
+      this.finalWindowPrewarmedKey = null;
+    } else if (this.finalWindowPrewarmedKey && !keepKeys.has(this.finalWindowPrewarmedKey)) {
+      this.finalWindowPrewarmedKey = null;
+    }
+  }
+
+  private getUpcomingAyahTargets(seq: QuranSequenceState): number[] {
+    if (!seq.mode || !seq.surahNumber || !seq.currentAyah) return [];
+    const startAyah = seq.startAyah ?? seq.currentAyah;
+    const endAyah = seq.endAyah ?? seq.currentAyah;
+    const targets: number[] = [];
+
+    if (seq.mode === 'full_surah' || seq.mode === 'ayah_range') {
+      if (seq.currentAyah + 1 <= endAyah) {
+        targets.push(seq.currentAyah + 1);
+      }
+      if (seq.currentAyah + 2 <= endAyah) {
+        targets.push(seq.currentAyah + 2);
+      }
+    }
+
+    // If approaching the end of a repeating pass, also preload startAyah for seamless loop
+    const willRepeat =
+      seq.repeatOption === 'infinite' ||
+      (typeof seq.repeatOption === 'number' && seq.currentRepetition < seq.repeatOption);
+    if (willRepeat && targets.length < 2 && !targets.includes(startAyah)) {
+      if (seq.currentAyah >= endAyah - 1) {
+        targets.push(startAyah);
+      }
+    }
+
+    return targets;
+  }
+
+  private scheduleUpcomingAyahPreloads(): void {
+    const seq = this.state.quranSequence;
+    if (!seq.mode || !seq.surahNumber || !seq.currentAyah || this.state.isMuted) {
+      return;
+    }
+
+    const targets = this.getUpcomingAyahTargets(seq);
+    const keepKeys = new Set(
+      targets.map((ayahNum) => this.makePreloadKey(seq.reciterEditionId, seq.surahNumber!, ayahNum))
+    );
+    this.clearPreloadedCache(keepKeys);
+
+    const expectedSurah = seq.surahNumber;
+    const expectedReciterEdition = seq.reciterEditionId;
+    const expectedReciterName = seq.reciterName;
+    const expectedIsOnline = this.activeSequenceOptions?.isOnline;
+
+    for (const targetAyah of targets) {
+      const key = this.makePreloadKey(expectedReciterEdition, expectedSurah, targetAyah);
+      if (this.preloadedAyahCache.has(key) || this.preloadInFlight.has(key)) {
+        continue;
+      }
+
+      this.preloadInFlight.add(key);
+      void resolveQariAyahAudioSource({
+        surahNumber: expectedSurah,
+        ayahNumberInSurah: targetAyah,
+        reciterName: expectedReciterName,
+        isOnline: expectedIsOnline,
+      })
+        .then((resolved) => {
+          this.preloadInFlight.delete(key);
+          if (!resolved.available || !resolved.url) return;
+
+          // Ensure user hasn't stopped, muted, or switched Surah/Reciter while resolving
+          const latestSeq = this.state.quranSequence;
+          if (
+            this.state.isMuted ||
+            !latestSeq.mode ||
+            latestSeq.surahNumber !== expectedSurah ||
+            latestSeq.reciterEditionId !== expectedReciterEdition
+          ) {
+            return;
+          }
+
+          let standbyAudio: HTMLAudioElement | null = null;
+          if (typeof Audio !== 'undefined' && !this.customAyahDriver) {
+            try {
+              standbyAudio = new Audio();
+              standbyAudio.preload = 'auto';
+              standbyAudio.muted = this.state.isMuted;
+              standbyAudio.playbackRate = this.state.playbackRate;
+              standbyAudio.src = resolved.url;
+              standbyAudio.load();
+            } catch {
+              standbyAudio = null;
+            }
+          }
+
+          this.preloadedAyahCache.set(key, {
+            key,
+            surahNumber: expectedSurah,
+            ayahNumber: targetAyah,
+            reciterEditionId: expectedReciterEdition,
+            url: resolved.url,
+            source:
+              resolved.source === 'offline_downloaded' ? 'offline_downloaded' : 'online_stream',
+            audio: standbyAudio,
+          });
+        })
+        .catch(() => {
+          this.preloadInFlight.delete(key);
+        });
+    }
+  }
 
   private ensureMediaSessionInitialized() {
     if (this.mediaSessionInitialized) return;
@@ -265,6 +488,7 @@ class CentralizedAudioManager {
         return;
       }
       this.emitPlaybackClock(audio.currentTime || 0, audio.duration || 0);
+      this.handleFinalWindowPreloadCheck(audio.currentTime || 0, audio.duration || 0);
       if (typeof requestAnimationFrame === 'function') {
         this.clockRafId = requestAnimationFrame(tick);
       }
@@ -351,6 +575,7 @@ class CentralizedAudioManager {
 
   private stopInternalMediaOnly() {
     this.sessionToken += 1;
+    this.finalWindowPrewarmedKey = null;
     this.stopClockLoop();
     this.emitPlaybackClock(0, 0);
 
@@ -397,6 +622,7 @@ class CentralizedAudioManager {
    */
   public stopAll(): void {
     this.stopInternalMediaOnly();
+    this.clearPreloadedCache();
     this.activeSequenceOptions = null;
 
     this.externalCleanups.forEach((cb) => {
@@ -467,6 +693,9 @@ class CentralizedAudioManager {
 
   public setReciter(reciterName: string): void {
     const cfg = resolveReciterConfig(reciterName);
+    if (cfg.editionId !== this.state.quranSequence.reciterEditionId) {
+      this.clearPreloadedCache();
+    }
     this.updateState({
       quranSequence: {
         ...this.state.quranSequence,
@@ -485,6 +714,15 @@ class CentralizedAudioManager {
         // Ignore
       }
     }
+    this.preloadedAyahCache.forEach((entry) => {
+      if (entry.audio) {
+        try {
+          entry.audio.playbackRate = safeRate;
+        } catch {
+          // Ignore
+        }
+      }
+    });
     this.updateState({ playbackRate: safeRate });
   }
 
@@ -502,6 +740,8 @@ class CentralizedAudioManager {
       offlineUnavailableMessage,
       rate = this.state.playbackRate,
       repeat,
+      preloadedAudio,
+      preserveSequenceStatusOnEnd = false,
       onEnded,
       onError,
     } = options;
@@ -605,14 +845,24 @@ class CentralizedAudioManager {
     }
 
     try {
-      const audio = new Audio(url);
+      const audio = preloadedAudio || new Audio(url);
+      if (preloadedAudio) {
+        try {
+          audio.currentTime = 0;
+        } catch {
+          // Ignore if seekable range not yet initialized
+        }
+      }
       this.currentAudio = audio;
       audio.preload = 'auto';
       audio.muted = this.state.isMuted;
       audio.playbackRate = rate;
 
+      const isAlreadyBuffered =
+        Boolean(preloadedAudio) && typeof audio.readyState === 'number' && audio.readyState >= 2;
+
       this.updateState({
-        status: 'loading',
+        status: isAlreadyBuffered ? 'playing' : 'loading',
         activeTrackId: id,
         activeKind: 'audio',
         playbackRate: rate,
@@ -626,7 +876,10 @@ class CentralizedAudioManager {
 
       audio.ontimeupdate = () => {
         if (this.currentAudio !== audio || this.sessionToken !== tokenAtStart) return;
-        this.emitPlaybackClock(audio.currentTime || 0, audio.duration || 0);
+        const cur = audio.currentTime || 0;
+        const dur = audio.duration || 0;
+        this.emitPlaybackClock(cur, dur);
+        this.handleFinalWindowPreloadCheck(cur, dur);
       };
 
       audio.onplaying = () => {
@@ -668,12 +921,14 @@ class CentralizedAudioManager {
           return;
         }
         this.currentAudio = null;
-        this.updateState({
-          status: 'idle',
-          activeTrackId: null,
-          activeKind: null,
-          errorMessage: null,
-        });
+        if (!preserveSequenceStatusOnEnd) {
+          this.updateState({
+            status: 'idle',
+            activeTrackId: null,
+            activeKind: null,
+            errorMessage: null,
+          });
+        }
         onEnded?.();
       };
 
@@ -711,6 +966,8 @@ class CentralizedAudioManager {
         playPromise
           .then(() => {
             if (this.currentAudio === audio && this.sessionToken === tokenAtStart) {
+              this.emitPlaybackClock(audio.currentTime || 0, audio.duration || 0);
+              this.startClockLoop(audio);
               this.updateState({
                 status: 'playing',
                 activeTrackId: id,
@@ -1074,9 +1331,42 @@ class CentralizedAudioManager {
       return { ok: false, source: 'none', error: 'No active Surah or Ayah selected.' };
     }
 
-    const stepSessionToken = this.sessionToken + 1;
     const trackId =
       params.explicitTrackId || `quran-${seq.surahNumber}-${seq.currentAyah}`;
+    const cacheKey = this.makePreloadKey(seq.reciterEditionId, seq.surahNumber, seq.currentAyah);
+    const cachedHit = this.preloadedAyahCache.get(cacheKey);
+    if (cachedHit) {
+      this.preloadedAyahCache.delete(cacheKey);
+      this.updateState({
+        quranSequence: {
+          ...this.state.quranSequence,
+          playbackSource: cachedHit.source,
+        },
+      });
+      this.playAudioUrl({
+        id: trackId,
+        url: cachedHit.url,
+        preloadedAudio: cachedHit.audio ?? undefined,
+        preserveSequenceStatusOnEnd: true,
+        allowTtsFallback: false,
+        offlineUnavailableMessage: OFFLINE_QARI_MISSING_MESSAGE,
+        rate: params.rate ?? this.state.playbackRate,
+        repeat: false,
+        onEnded: () => {
+          this.handleSequenceAyahEnded();
+        },
+        onError: (errMsg) => {
+          this.activeSequenceOptions?.onError?.(errMsg);
+        },
+      });
+      this.scheduleUpcomingAyahPreloads();
+      return {
+        ok: true,
+        source: cachedHit.source,
+      };
+    }
+
+    const stepSessionToken = this.sessionToken + 1;
 
     const resolved = await resolveQariAyahAudioSource({
       surahNumber: seq.surahNumber,
@@ -1123,6 +1413,7 @@ class CentralizedAudioManager {
     this.playAudioUrl({
       id: trackId,
       url: resolved.url,
+      preserveSequenceStatusOnEnd: true,
       allowTtsFallback: false,
       offlineUnavailableMessage: OFFLINE_QARI_MISSING_MESSAGE,
       rate: params.rate ?? this.state.playbackRate,
@@ -1135,10 +1426,51 @@ class CentralizedAudioManager {
       },
     });
 
+    // Immediately prebuffer the next 2 Ayahs in background so there is zero pause between Ayahs
+    this.scheduleUpcomingAyahPreloads();
+
     return {
       ok: true,
       source: resolved.source,
     };
+  }
+
+  private playNextSequenceAyahSynchronouslyIfReady(): void {
+    const seq = this.state.quranSequence;
+    if (!seq.surahNumber || !seq.currentAyah) return;
+    const cacheKey = this.makePreloadKey(seq.reciterEditionId, seq.surahNumber, seq.currentAyah);
+    const cachedHit = this.preloadedAyahCache.get(cacheKey);
+    if (cachedHit) {
+      this.preloadedAyahCache.delete(cacheKey);
+      const trackId = `quran-${seq.surahNumber}-${seq.currentAyah}`;
+      this.updateState({
+        quranSequence: {
+          ...seq,
+          playbackSource: cachedHit.source,
+        },
+      });
+      this.playAudioUrl({
+        id: trackId,
+        url: cachedHit.url,
+        preloadedAudio: cachedHit.audio ?? undefined,
+        preserveSequenceStatusOnEnd: true,
+        allowTtsFallback: false,
+        offlineUnavailableMessage: OFFLINE_QARI_MISSING_MESSAGE,
+        rate: this.state.playbackRate,
+        repeat: false,
+        onEnded: () => {
+          this.handleSequenceAyahEnded();
+        },
+        onError: (errMsg) => {
+          this.activeSequenceOptions?.onError?.(errMsg);
+        },
+      });
+      this.scheduleUpcomingAyahPreloads();
+      return;
+    }
+
+    // Fallback when next Ayah hasn't finished preloading yet (e.g. instant manual skip)
+    void this.playCurrentSequenceStep({});
   }
 
   private handleSequenceAyahEnded(): void {
@@ -1164,7 +1496,7 @@ class CentralizedAudioManager {
         },
       });
       this.activeSequenceOptions?.onAyahChange?.(seq.surahNumber, nextAyahNum);
-      void this.playCurrentSequenceStep({});
+      this.playNextSequenceAyahSynchronouslyIfReady();
       return;
     }
 
@@ -1186,7 +1518,7 @@ class CentralizedAudioManager {
         },
       });
       this.activeSequenceOptions?.onAyahChange?.(seq.surahNumber, startAyah);
-      void this.playCurrentSequenceStep({});
+      this.playNextSequenceAyahSynchronouslyIfReady();
       return;
     }
 

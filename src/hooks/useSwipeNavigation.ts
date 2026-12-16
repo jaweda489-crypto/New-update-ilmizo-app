@@ -11,6 +11,7 @@ export const ADULT_ROUTE_ORDER: AdultRoute[] = [
   'names99',
   'seerah',
   'lessons',
+  'books',
   'quizzes',
   'progress',
   'qibla',
@@ -23,6 +24,7 @@ export const ADULT_ROUTE_ORDER: AdultRoute[] = [
 
 export const KIDS_ROUTE_ORDER: KidsRoute[] = [
   'kids_home',
+  'arabic_learn',
   'todays_quest',
   'quran_learning',
   'recitation_practice',

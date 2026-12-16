@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "cap:sync": "vite build && npx cap sync android",
     "cap:open": "npx cap open android",
-    "test": "tsx --test src/__tests__/phase1AuditFixes.test.ts src/__tests__/phase2AdultEngines.test.ts src/__tests__/phase3KidsEngines.test.ts src/__tests__/phase4LocalFirstArchitecture.test.ts src/__tests__/phase5AudioNavPolish.test.ts src/__tests__/phase4_5ParentSafetyBackup.test.ts src/__tests__/phase4_5_1SafetyIntegrity.test.ts src/__tests__/phase5OfflineQuranAudioPwa.test.ts src/__tests__/phase7To12Evolution.test.ts src/__tests__/phase14GapFixes.test.ts src/__tests__/phase15MonetizationAndQaida.test.ts src/__tests__/phase16StudioAudioAndTajweed.test.ts src/__tests__/phase17StoryAudioPrefetch.test.ts src/__tests__/phase18LocalFirstHardening.test.ts src/__tests__/phase19ConversionAndInteractivity.test.ts src/__tests__/phase20FlagshipTransformation.test.ts src/__tests__/phase21UiUnification.test.ts src/__tests__/phase22FlagshipPolish.test.ts src/__tests__/phase25RetentionUpgrades.test.ts"
+    "test": "tsx --test src/__tests__/phase1AuditFixes.test.ts src/__tests__/phase2AdultEngines.test.ts src/__tests__/phase3KidsEngines.test.ts src/__tests__/phase4LocalFirstArchitecture.test.ts src/__tests__/phase5AudioNavPolish.test.ts src/__tests__/phase4_5ParentSafetyBackup.test.ts src/__tests__/phase4_5_1SafetyIntegrity.test.ts src/__tests__/phase5OfflineQuranAudioPwa.test.ts src/__tests__/phase7To12Evolution.test.ts src/__tests__/phase14GapFixes.test.ts src/__tests__/phase15MonetizationAndQaida.test.ts src/__tests__/phase16StudioAudioAndTajweed.test.ts src/__tests__/phase17StoryAudioPrefetch.test.ts src/__tests__/phase18LocalFirstHardening.test.ts src/__tests__/phase19ConversionAndInteractivity.test.ts src/__tests__/phase20FlagshipTransformation.test.ts src/__tests__/phase21UiUnification.test.ts src/__tests__/phase22FlagshipPolish.test.ts src/__tests__/phase25RetentionUpgrades.test.ts src/__tests__/phase26HomeAndIaReorg.test.ts src/__tests__/phase31KidsHaptics.test.ts src/__tests__/arabicWordAdventure.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
@@ -20,7 +20,7 @@
     "@capacitor/core": "^8.6.2",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/local-notifications": "^8.3.1",
-    "@google/genai": "^2.4.0",
+    "@google/genai": "^3.6.1",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",

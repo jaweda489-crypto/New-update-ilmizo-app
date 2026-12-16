@@ -19,8 +19,10 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Square,
   Sun,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -39,6 +41,7 @@ import { SleepTimerSheet, SleepTimerTriggerButton } from '../shared/SleepTimerSh
 import { BottomSheet } from '../sheets/BottomSheet';
 import { SelectSheetField } from '../sheets/SelectSheet';
 import { triggerLightHaptic, triggerSelectionHaptic, triggerSuccessHaptic } from '../../services/hapticsService';
+import { FlagshipHeaderBackdrop } from './FlagshipScreenHeader';
 
 export type SpecialModuleId =
   | 'prophets_tree'
@@ -60,7 +63,7 @@ interface SpecialModulesHubProps {
   activeModule: SpecialModuleId | null;
   onClose: () => void;
   onNavigateAdultRoute: (route: AdultRoute) => void;
-  onOpenSurahInReader: (surahNumber: number) => void;
+  onOpenSurahInReader: (surahNumber: number, ayahNumber?: number) => void;
   reciterName?: string;
   language?: LanguageCode;
   initialCustomAyah?: CustomReminderAyahPayload | null;
@@ -329,6 +332,13 @@ export const SpecialModulesHub: React.FC<SpecialModulesHubProps> = ({
     saveFridayState(next, salawatCount);
   };
 
+  const markFridaySunnahDone = (id: string) => {
+    if (fridayCheckedIds.includes(id)) return;
+    const next = [...fridayCheckedIds, id];
+    setFridayCheckedIds(next);
+    saveFridayState(next, salawatCount);
+  };
+
   const incrementSalawat = () => {
     void triggerLightHaptic();
     const nextCount = salawatCount + 1;
@@ -339,6 +349,66 @@ export const SpecialModulesHub: React.FC<SpecialModulesHubProps> = ({
         : fridayCheckedIds;
     setFridayCheckedIds(nextChecked);
     saveFridayState(nextChecked, nextCount);
+  };
+
+  // Instant Surah Al-Kahf (Surah 18) audio controls inside Friday Hub
+  const isKahfActive =
+    audioState.quranSequence.surahNumber === 18 &&
+    (audioState.status === 'playing' ||
+      audioState.status === 'paused' ||
+      audioState.status === 'loading');
+  const isKahfPlaying = isKahfActive && audioState.status === 'playing';
+  const isKahfPaused = isKahfActive && audioState.status === 'paused';
+  const kahfCurrentAyah = isKahfActive ? audioState.quranSequence.currentAyah || 1 : 1;
+  const kahfEndAyah = isKahfActive ? audioState.quranSequence.endAyah || 110 : 110;
+  const kahfStartAyah = isKahfActive ? audioState.quranSequence.startAyah || 1 : 1;
+  const kahfProgressPct = isKahfActive
+    ? Math.min(
+        100,
+        Math.max(
+          4,
+          Math.round(
+            ((kahfCurrentAyah - kahfStartAyah + 1) /
+              Math.max(1, kahfEndAyah - kahfStartAyah + 1)) *
+              100
+          )
+        )
+      )
+    : 0;
+
+  const handleTogglePlayKahf = () => {
+    void triggerLightHaptic();
+    if (isKahfPlaying) {
+      audioManager.pause();
+      return;
+    }
+    if (isKahfPaused) {
+      audioManager.resume();
+      return;
+    }
+    markFridaySunnahDone('jummah_kahf');
+    void audioManager.playFullSurah({
+      surahNumber: 18,
+      startFromAyah: 1,
+      reciterName,
+      rate: 1,
+      onError: (msg) => showToast(msg),
+    });
+    showToast('Playing Surah Al-Kahf · Continuous recitation');
+  };
+
+  const handlePlayKahfRange = (startAyah: number, endAyah: number, label: string) => {
+    void triggerLightHaptic();
+    markFridaySunnahDone('jummah_kahf');
+    void audioManager.playAyahRange({
+      surahNumber: 18,
+      startAyah,
+      endAyah,
+      reciterName,
+      rate: 1,
+      onError: (msg) => showToast(msg),
+    });
+    showToast(`Playing Surah Al-Kahf · ${label}`);
   };
 
   // Car Drive Mode controls (supports any of the 114 Surahs in custom queue)
@@ -606,37 +676,42 @@ export const SpecialModulesHub: React.FC<SpecialModulesHubProps> = ({
           : 'bg-[var(--bg-canvas)] text-[var(--text-primary)]'
       }`}
     >
-      {/* Compact Sticky Top Bar */}
-      <div
-        className={`shrink-0 px-4 py-3 flex items-center justify-between gap-3 border-b ${
+      {/* Flagship Emerald Mosque-Arch Top Header */}
+      <header
+        className={`shrink-0 relative overflow-hidden pt-safe pb-3.5 px-4 rounded-b-[24px] border-b border-[#DFB958]/30 shadow-[0_8px_22px_rgba(7,32,20,0.22)] text-white ${
           activeModule === 'car_drive'
-            ? 'bg-[#0B2319] border-emerald-800/60 text-white'
-            : 'bg-[#14532D] border-emerald-900/40 text-white'
+            ? 'bg-gradient-to-b from-[#061A12] via-[#0A291C] to-[#082117]'
+            : 'bg-gradient-to-b from-[#072B1B] via-[#0D3F26] to-[#0A321F]'
         }`}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Back"
-          className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <div className="min-w-0 flex-1 text-center">
-          <h2 className="text-base font-extrabold truncate">{moduleTitles[activeModule].title}</h2>
-          <p className="text-xs text-emerald-100/80 truncate">
-            {moduleTitles[activeModule].subtitle}
-          </p>
+        <FlagshipHeaderBackdrop />
+        <div className="relative z-10 flex items-center justify-between gap-3 pt-2 max-w-3xl mx-auto">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 border border-[#DFB958]/40 text-[#FDE68A] flex items-center justify-center active:scale-95 transition shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0 flex-1 text-center">
+            <h2 className="text-[19px] font-extrabold tracking-tight text-white truncate">
+              {moduleTitles[activeModule].title}
+            </h2>
+            <p className="text-xs font-medium text-emerald-100/85 truncate mt-0.5">
+              {moduleTitles[activeModule].subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 border border-[#DFB958]/40 text-[#FDE68A] flex items-center justify-center active:scale-95 transition shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      </div>
+      </header>
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-4 py-5 pb-12">
@@ -934,54 +1009,227 @@ export const SpecialModulesHub: React.FC<SpecialModulesHubProps> = ({
           {/* ===================== 3. FRIDAY (JUMMAH) HUB ===================== */}
           {activeModule === 'friday_hub' && (
             <>
-              <div className="rounded-3xl bg-gradient-to-br from-[#14532D] via-[#176135] to-[#0E3B20] text-white p-5 space-y-3">
+              {/* Instant Surah Al-Kahf Cockpit */}
+              <div className="rounded-3xl bg-gradient-to-br from-[#14532D] via-[#176135] to-[#0E3B20] text-white p-5 space-y-3.5 shadow-md">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-amber-300 text-xs font-bold">
-                    <Sun className="w-4 h-4" />
-                    <span>{isFridayToday ? 'Jumu’ah Mubarak Today' : 'Weekly Friday Sunnah Prep'}</span>
+                    <Sun className="w-4 h-4 shrink-0" />
+                    <span>{isFridayToday ? 'Jumu’ah Mubarak Today' : 'Friday Sunnah Cockpit'}</span>
                   </div>
                   <span className="text-xs font-extrabold tabular-nums text-emerald-100">
                     {fridayCheckedIds.length}/{FRIDAY_SUNNAH_CHECKLIST.length} Sunnahs
                   </span>
                 </div>
-                <h3 className="text-xl font-extrabold">The Best Day the Sun Rises Upon</h3>
-                <p className="text-xs text-emerald-100/90 leading-relaxed">
-                  Revive the blessed Friday Sunnahs—read Surah Al-Kahf, send abundant Salawat upon Prophet Muhammad ﷺ, and guard the golden hour of Du’a before Maghrib.
-                </p>
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
+
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-xl font-extrabold leading-tight">Surah Al-Kahf</h3>
+                    <p className="text-xs text-emerald-100/85 mt-1 leading-relaxed">
+                      One-tap recitation & reading · 110 Ayahs · Light between two Fridays.
+                    </p>
+                  </div>
+                  <span
+                    dir="rtl"
+                    className="font-arabic-uthmani text-2xl text-amber-300 shrink-0 leading-none pt-0.5"
+                  >
+                    سورة الكهف
+                  </span>
+                </div>
+
+                {/* Live Inline Playback Strip whenever Surah Al-Kahf is Active */}
+                {isKahfActive && (
+                  <div className="rounded-2xl bg-black/25 border border-white/15 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Volume2 className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span className="text-xs font-extrabold text-white truncate tabular-nums">
+                          {audioState.status === 'loading'
+                            ? `Loading Ayah ${kahfCurrentAyah}…`
+                            : isKahfPaused
+                            ? `Paused · Ayah ${kahfCurrentAyah}/${kahfEndAyah}`
+                            : `Reciting · Ayah ${kahfCurrentAyah}/${kahfEndAyah}`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void audioManager.previousAyah()}
+                          aria-label="Previous Ayah"
+                          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition active:scale-95"
+                        >
+                          <SkipBack className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void audioManager.nextAyah()}
+                          aria-label="Next Ayah"
+                          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition active:scale-95"
+                        >
+                          <SkipForward className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => audioManager.stopAll()}
+                          aria-label="Stop Recitation"
+                          className="w-8 h-8 rounded-full bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 flex items-center justify-center transition active:scale-95"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#22C55E] to-amber-300 transition-all duration-300"
+                        style={{ width: `${kahfProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Primary 1-Tap Play + Read Actions */}
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenSurahInReader(18);
-                    }}
-                    className="min-h-[48px] rounded-2xl bg-amber-400 text-emerald-950 font-extrabold text-xs px-3 flex items-center justify-center gap-2 active:scale-95 transition"
+                    onClick={handleTogglePlayKahf}
+                    className={`min-h-[48px] rounded-2xl font-extrabold text-xs px-3 flex items-center justify-center gap-2 active:scale-95 transition shadow-xs ${
+                      isKahfPaused
+                        ? 'bg-[#22C55E] text-emerald-950'
+                        : 'bg-amber-400 hover:bg-amber-300 text-emerald-950'
+                    }`}
                   >
-                    <BookOpen className="w-4 h-4 shrink-0" />
-                    <span>Open Surah Al-Kahf</span>
+                    {isKahfPlaying ? (
+                      <>
+                        <Pause className="w-4 h-4 fill-current shrink-0" />
+                        <span>Pause Al-Kahf</span>
+                      </>
+                    ) : isKahfPaused ? (
+                      <>
+                        <Play className="w-4 h-4 fill-current shrink-0" />
+                        <span>Resume Al-Kahf</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-4 h-4 fill-current shrink-0" />
+                        <span>Play Al-Kahf</span>
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
-                    onClick={incrementSalawat}
-                    className="min-h-[48px] rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 text-white font-extrabold text-xs px-3 flex items-center justify-center gap-2 active:scale-95 transition tabular-nums"
+                    onClick={() => {
+                      markFridaySunnahDone('jummah_kahf');
+                      onClose();
+                      onOpenSurahInReader(18, kahfCurrentAyah);
+                    }}
+                    className="min-h-[48px] rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 text-white font-extrabold text-xs px-3 flex items-center justify-center gap-2 active:scale-95 transition"
                   >
-                    <Heart className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span>Salawat ({salawatCount})</span>
+                    <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>{isKahfActive ? `Read Ayah ${kahfCurrentAyah}` : 'Read Full Surah'}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Salawat Arabic Card */}
-              <div className="rounded-3xl bg-[var(--bg-surface)] border border-amber-200 dark:border-amber-500/30 p-4 text-center space-y-1.5">
+              {/* Quick Sunnah Passages: First 10 & Last 10 Ayahs of Surah Al-Kahf */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {(
+                  [
+                    {
+                      title: 'First 10 Ayahs',
+                      range: 'Ayahs 1–10',
+                      start: 1,
+                      end: 10,
+                      note: 'Protection from Dajjal',
+                    },
+                    {
+                      title: 'Last 10 Ayahs',
+                      range: 'Ayahs 101–110',
+                      start: 101,
+                      end: 110,
+                      note: 'Prophetic Sunnah Shield',
+                    },
+                  ] as const
+                ).map((passage) => {
+                  const isThisRangePlaying =
+                    isKahfPlaying &&
+                    kahfStartAyah === passage.start &&
+                    kahfEndAyah === passage.end;
+                  return (
+                    <div
+                      key={passage.title}
+                      className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-2.5 shadow-2xs"
+                    >
+                      <div>
+                        <p className="text-xs font-extrabold text-[var(--text-primary)]">
+                          {passage.title}
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#14532D] dark:text-amber-300 tabular-nums mt-0.5">
+                          {passage.range}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                          {passage.note}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isThisRangePlaying) {
+                              audioManager.pause();
+                            } else {
+                              handlePlayKahfRange(passage.start, passage.end, passage.title);
+                            }
+                          }}
+                          className={`flex-1 min-h-[38px] rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition active:scale-95 ${
+                            isThisRangePlaying
+                              ? 'bg-amber-400 text-emerald-950'
+                              : 'bg-[#14532D] text-white hover:bg-emerald-800'
+                          }`}
+                        >
+                          {isThisRangePlaying ? (
+                            <>
+                              <Pause className="w-3.5 h-3.5 fill-current" />
+                              <span>Pause</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                              <span>Listen</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markFridaySunnahDone('jummah_kahf');
+                            onClose();
+                            onOpenSurahInReader(18, passage.start);
+                          }}
+                          className="min-h-[38px] px-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[11px] font-extrabold inline-flex items-center justify-center transition active:scale-95"
+                        >
+                          Read
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Integrated Durood / Salawat Counter Card */}
+              <div className="rounded-3xl bg-[var(--bg-surface)] border border-amber-200 dark:border-amber-500/30 p-4 text-center space-y-2.5">
                 <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
                   Durood / Salawat upon Prophet Muhammad ﷺ
                 </p>
                 <p dir="rtl" className="font-arabic-uthmani text-2xl text-[#14532D] dark:text-emerald-100">
                   اللَّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَعَلَىٰ آلِ مُحَمَّدٍ
                 </p>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Tap the Salawat button above to count your Durood this Friday (auto-checks at 10+).
-                </p>
+                <button
+                  type="button"
+                  onClick={incrementSalawat}
+                  className="w-full min-h-[44px] rounded-2xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/70 dark:border-amber-400/35 text-amber-950 dark:text-amber-200 font-extrabold text-xs px-4 inline-flex items-center justify-center gap-2 active:scale-[0.98] transition tabular-nums"
+                >
+                  <Heart className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+                  <span>Tap to Count Salawat ({salawatCount})</span>
+                </button>
               </div>
 
               {/* Interactive Friday Sunnah Checklist */}

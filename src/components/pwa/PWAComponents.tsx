@@ -42,12 +42,18 @@ export const OfflineIndicator: React.FC = () => {
   );
 };
 
-export const SyncStatusBadge: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+export const SyncStatusBadge: React.FC<{
+  compact?: boolean;
+  tone?: 'on-dark' | 'surface';
+}> = ({ compact = false, tone }) => {
   const isOnline = useOnlineStatus();
+  const resolvedTone = tone ?? (compact ? 'on-dark' : 'surface');
   return (
     <div
-      className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-        compact ? 'text-emerald-100/90' : 'text-[var(--text-secondary)]'
+      className={`inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 whitespace-nowrap ${
+        resolvedTone === 'on-dark'
+          ? 'text-emerald-100/90'
+          : 'text-[#14532D] dark:text-emerald-300'
       }`}
       title="Your progress is saved privately on this device and works offline."
     >
@@ -175,9 +181,16 @@ export const PWAInstallPromptBanner: React.FC = () => {
   );
 };
 
-export const MobileStatusBar: React.FC<{ time?: string; light?: boolean }> = () => (
-  <div className="h-1.5 w-full select-none pointer-events-none" aria-hidden="true" />
+export const SafeAreaTopSpacer: React.FC<{ light?: boolean; className?: string }> = ({
+  className = '',
+}) => (
+  <div
+    className={`w-full pt-[env(safe-area-inset-top)] min-h-[6px] select-none pointer-events-none ${className}`}
+    aria-hidden="true"
+  />
 );
+
+export const MobileStatusBar: React.FC<{ light?: boolean; className?: string }> = SafeAreaTopSpacer;
 
 const MASCOT_CHEER_PHRASES: Record<'Ayaan' | 'Ayla' | 'Mizo' | 'Aqib', string[]> = {
   Ayaan: ['Assalamu Alaikum!', 'Bismillah! Let’s learn!', 'MashaAllah, great job!', 'SubhanAllah!'],

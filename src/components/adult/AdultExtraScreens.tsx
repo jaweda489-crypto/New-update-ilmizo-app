@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -30,27 +30,40 @@ import {
   User,
   Volume2,
   Wallet,
+  X,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useIlmizo, useTranslation } from '../../context/IlmizoContext';
 import { useAudioManager } from '../../services/audioManager';
 import {
   ISLAMIC_LESSONS,
+  KIDS_STORIES,
   QUIZ_PACKS,
   TOP_QURAN_VOCAB,
 } from '../../data/islamicContent';
 import { ALL_114_SURAHS } from '../../data/quranData';
+import { getStoryCoverArtwork } from '../../services/storyArtworkAndAudio';
 import { QuranVocabMasteryView } from './QuranVocabMasteryView';
+import { FlagshipScreenHeader } from './FlagshipScreenHeader';
+import { LearnHubOverview } from './LearnHubOverview';
+import { HifzStudioModal } from './HifzStudioModal';
+import { QuranVocabularyModal } from './QuranVocabularyModal';
+import { RecitationPracticeModal } from './RecitationPracticeModal';
+import { SurahMemorizationModal } from './SurahMemorizationModal';
+import { WorshipHubTabs } from './WorshipHubTabs';
+import type { SpecialModuleId } from './SpecialModulesHub';
 import { OemBatteryGuardSheet } from './OemBatteryGuardSheet';
 import { useSeniorMinimalMode } from '../../services/seniorModeService';
+import { useQuranScriptStyle } from '../../services/quranScriptEngine';
 import {
   CharacterAvatar,
-  MobileStatusBar,
   ScreenBackButton,
   SyncStatusBadge,
   VerifiedSourceFooter,
 } from '../pwa/PWAComponents';
 import { PrayerName } from '../../types/ilmizo';
+import { getAppShellLocaleLabels } from '../../services/bookTranslationService';
+import { getDeepUiCopy } from '../../services/deepUiLocalization';
 
 const LocalDataManagerCard = lazy(() =>
   import('../pwa/LocalDataManagerCard').then((m) => ({ default: m.LocalDataManagerCard }))
@@ -73,7 +86,10 @@ import {
   isHapticsEnabled,
   setHapticsEnabled,
   triggerLightHaptic,
+  triggerSelectionHaptic,
+  triggerSuccessHaptic,
 } from '../../services/hapticsService';
+import { playGentleCelebrationChime } from '../../services/celebrationEffects';
 import {
   getPrayerWidgetPlatformCapability,
   isPersistentPrayerCountdownEnabled,
@@ -91,12 +107,13 @@ import {
 } from '../design-system/IlmizoPrimitives';
 import { TasbihTapRing } from '../feedback/AdultMicroInteractions';
 
-export type AdultLessonsTab = 'All' | 'Aqidah' | 'Akhlaq' | 'Fiqh' | 'Vocab600';
+export type AdultLessonsTab = 'Hub' | 'All' | 'Aqidah' | 'Akhlaq' | 'Fiqh' | 'Vocab600' | 'Stories';
 
 export const AdultLessonsScreen: React.FC<{
   initialTab?: AdultLessonsTab;
   tabRequestNonce?: number;
-}> = ({ initialTab = 'All', tabRequestNonce = 0 }) => {
+  onOpenSpecialModule?: (moduleId: SpecialModuleId) => void;
+}> = ({ initialTab = 'Hub', tabRequestNonce = 0, onOpenSpecialModule }) => {
   const {
     user,
     setAdultRoute,
@@ -104,22 +121,51 @@ export const AdultLessonsScreen: React.FC<{
     markLessonCompleted,
     masteredVocabIds,
     toggleVocabMastered,
+    hifzPlans,
+    updateHifzProgress,
+    addHifzPlan,
+    revisionItems,
+    recordRevisionAttempt,
+    bookmarks,
+    personalNotes,
+    studiedNames99Numbers,
+    seerahMilestoneIds,
     registerSubScreenBackHandler,
   } = useIlmizo();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const learnUi = getDeepUiCopy(language);
   const prefersReducedMotion = useReducedMotion();
   const audioState = useAudioManager();
   const [tab, setTab] = useState<AdultLessonsTab>(initialTab);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
+  const [storyFilter, setStoryFilter] = useState<'All' | 'Prophets' | 'Companions' | 'Character'>('All');
+  const [storySearch, setStorySearch] = useState('');
+  const [hubSearchOpen, setHubSearchOpen] = useState(false);
+  const [hubSearchQuery, setHubSearchQuery] = useState('');
   const [lessonSearch, setLessonSearch] = useState('');
   const [vocabSearch, setVocabSearch] = useState('');
   const [checkSelected, setCheckSelected] = useState<number | null>(null);
   const [vocabPaywallOpen, setVocabPaywallOpen] = useState(false);
+  const [hifzStudioModalOpen, setHifzStudioModalOpen] = useState(false);
+  const [quranVocabModalOpen, setQuranVocabModalOpen] = useState(false);
+  const [recitationModalOpen, setRecitationModalOpen] = useState(false);
+  const [memorizationModalOpen, setMemorizationModalOpen] = useState(false);
+
+  const triggerSpecialModule = (moduleId: SpecialModuleId) => {
+    if (onOpenSpecialModule) {
+      onOpenSpecialModule(moduleId);
+    } else {
+      window.dispatchEvent(new CustomEvent('ilmizo:open-special-module', { detail: moduleId }));
+    }
+  };
 
   useEffect(() => {
     if (tabRequestNonce > 0) {
       setTab(initialTab);
       setActiveLessonId(null);
+      setActiveStoryId(null);
+      setCheckSelected(null);
     }
   }, [initialTab, tabRequestNonce]);
 
@@ -132,12 +178,28 @@ export const AdultLessonsScreen: React.FC<{
       });
       return () => registerSubScreenBackHandler(null);
     }
+    if (activeStoryId) {
+      registerSubScreenBackHandler(() => {
+        setActiveStoryId(null);
+        return true;
+      });
+      return () => registerSubScreenBackHandler(null);
+    }
+    if (tab !== 'Hub') {
+      registerSubScreenBackHandler(() => {
+        setTab('Hub');
+        setCheckSelected(null);
+        setActiveStoryId(null);
+        return true;
+      });
+      return () => registerSubScreenBackHandler(null);
+    }
     registerSubScreenBackHandler(null);
     return () => registerSubScreenBackHandler(null);
-  }, [activeLessonId, registerSubScreenBackHandler]);
+  }, [activeLessonId, activeStoryId, tab, registerSubScreenBackHandler]);
 
   const filteredLessons = ISLAMIC_LESSONS.filter((l) => {
-    if (tab !== 'All' && l.category !== tab) return false;
+    if (tab !== 'All' && tab !== 'Hub' && tab !== 'Vocab600' && tab !== 'Stories' && l.category !== tab) return false;
     if (lessonSearch.trim()) {
       const q = lessonSearch.toLowerCase();
       return (
@@ -171,74 +233,221 @@ export const AdultLessonsScreen: React.FC<{
     'bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300 border-sky-300 dark:border-sky-400/30',
   ];
 
+  const isLessonsMode = tab === 'All' || tab === 'Aqidah' || tab === 'Akhlaq' || tab === 'Fiqh';
+  const isStoriesMode = tab === 'Stories';
+  const activeStory = KIDS_STORIES.find((s) => s.id === activeStoryId);
+
+  const filteredStories = KIDS_STORIES.filter((s) => {
+    if (storyFilter === 'Prophets' && s.category !== 'Prophets') return false;
+    if (storyFilter === 'Companions' && s.category !== 'Companions') return false;
+    if (storyFilter === 'Character' && (s.category === 'Prophets' || s.category === 'Companions')) return false;
+    if (storySearch.trim()) {
+      const q = storySearch.toLowerCase();
+      return (
+        s.title.toLowerCase().includes(q) ||
+        s.summary.toLowerCase().includes(q) ||
+        s.category.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const handleContinueJourney = () => {
+    const nextUnfinishedLesson = ISLAMIC_LESSONS.find(
+      (lesson) => !completedLessonIds.includes(lesson.id)
+    );
+    if (nextUnfinishedLesson) {
+      setTab('All');
+      setActiveLessonId(nextUnfinishedLesson.id);
+      setCheckSelected(null);
+    } else {
+      setTab('Vocab600');
+    }
+  };
+
+  const quickSearchModules = [
+    { label: 'Hifz Studio', kind: 'Quran Learning', action: () => { window.dispatchEvent(new CustomEvent('ilmizo:open-hifz-tab', { detail: 'My Hifz' })); setAdultRoute('hifz'); } },
+    { label: 'Surah Memorization', kind: 'Quran Learning', action: () => setMemorizationModalOpen(true) },
+    { label: 'Top 600 Quran Words & Vocabulary', kind: 'Quran Learning', action: () => setTab('Vocab600') },
+    { label: 'Recitation Practice (Hidden Surah)', kind: 'Quran Learning', action: () => setRecitationModalOpen(true) },
+    { label: 'Islamic Lessons', kind: 'Islamic Knowledge', action: () => setTab('All') },
+    { label: 'Quizzes', kind: 'Islamic Knowledge', action: () => setAdultRoute('quizzes') },
+    { label: 'Seerah Timeline', kind: 'Islamic Knowledge', action: () => setAdultRoute('seerah') },
+    { label: '99 Names of Allah', kind: 'Islamic Knowledge', action: () => setAdultRoute('names99') },
+    { label: 'New Muslim Pathway', kind: 'Special Learning', action: () => triggerSpecialModule('new_muslim') },
+    { label: 'Friday Hub', kind: 'Special Learning', action: () => triggerSpecialModule('friday_hub') },
+    { label: 'Islamic Stories', kind: 'Special Learning', action: () => { setTab('Stories'); setActiveStoryId(null); } },
+    { label: 'Prophets Family Tree', kind: 'Special Learning', action: () => triggerSpecialModule('prophets_tree') },
+  ];
+
+  const normalizedHubQuery = hubSearchQuery.trim().toLowerCase();
+  const matchedHubModules = normalizedHubQuery
+    ? quickSearchModules.filter(
+        (m) =>
+          m.label.toLowerCase().includes(normalizedHubQuery) ||
+          m.kind.toLowerCase().includes(normalizedHubQuery)
+      )
+    : [];
+  const matchedHubLessons = normalizedHubQuery
+    ? ISLAMIC_LESSONS.filter(
+        (l) =>
+          l.title.toLowerCase().includes(normalizedHubQuery) ||
+          l.subtitle.toLowerCase().includes(normalizedHubQuery) ||
+          l.category.toLowerCase().includes(normalizedHubQuery)
+      ).slice(0, 5)
+    : [];
+  const matchedHubStories = normalizedHubQuery
+    ? KIDS_STORIES.filter(
+        (s) =>
+          s.title.toLowerCase().includes(normalizedHubQuery) ||
+          s.category.toLowerCase().includes(normalizedHubQuery)
+      ).slice(0, 4)
+    : [];
+  const matchedHubWords = normalizedHubQuery
+    ? TOP_QURAN_VOCAB.filter(
+        (w) =>
+          w.transliteration.toLowerCase().includes(normalizedHubQuery) ||
+          w.meaning.toLowerCase().includes(normalizedHubQuery) ||
+          w.arabic.includes(hubSearchQuery.trim())
+      ).slice(0, 4)
+    : [];
+
+  const headerTitle =
+    tab === 'Hub'
+      ? learnUi.learnHubTitle
+      : tab === 'Vocab600'
+      ? learnUi.top600Title
+      : isStoriesMode
+      ? learnUi.tileIslamicStories
+      : t('islamic_lessons');
+
   return (
-    <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 9: Islamic Lessons Header */}
-      <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] dark:from-[#0A261A] dark:to-[#0F3525] text-white rounded-b-[28px] pb-4 shadow-md border-b border-amber-400/15">
-        <MobileStatusBar time="9:31" light />
-        <div className="flex items-center justify-between px-4 pt-1 pb-3">
-          <ScreenBackButton variant="dark" />
-          <h1 className="text-lg font-extrabold">{t('islamic_lessons')}</h1>
-          <div className="min-w-[44px] h-9 px-2.5 rounded-full bg-white/10 flex items-center justify-center text-amber-300 text-xs font-bold tabular-nums">
-            {completedLessonIds.length}/{ISLAMIC_LESSONS.length}
+    <div className="pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
+      {/* Flagship Emerald Mosque-Arch Learn Header */}
+      <FlagshipScreenHeader
+        title={headerTitle}
+        subtitle={
+          tab === 'Hub'
+            ? learnUi.learnHubSubtitle
+            : isStoriesMode
+            ? `${KIDS_STORIES.length} · ${learnUi.tileIslamicStories}`
+            : learnUi.learnHubSubtitle
+        }
+        bannerOpacity={tab === 'Hub' ? 'vibrant' : 'subtle'}
+        extraBottomPadding={tab === 'Hub' && !hubSearchOpen}
+        rightSlot={
+          tab === 'Hub' ? (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerLightHaptic();
+                setHubSearchOpen((prev) => {
+                  const next = !prev;
+                  if (!next) setHubSearchQuery('');
+                  return next;
+                });
+              }}
+              aria-label={hubSearchOpen ? 'Close Learn search' : 'Search Learn'}
+              aria-expanded={hubSearchOpen}
+              className="w-11 h-11 rounded-full bg-[#082B1B]/75 border border-[#DFB958]/70 text-[#FDE68A] flex items-center justify-center shadow-xs hover:bg-[#0C3B24] active:scale-95 transition"
+            >
+              {hubSearchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+            </button>
+          ) : (
+            <div className="min-w-[44px] h-10 px-3 rounded-full bg-[#082B1B]/75 border border-[#DFB958]/60 flex items-center justify-center text-[#FDE68A] text-xs font-extrabold tabular-nums">
+              {tab === 'Vocab600'
+                ? `${masteredVocabIds.length}/${TOP_QURAN_VOCAB.length}`
+                : isStoriesMode
+                ? `${KIDS_STORIES.length}`
+                : `${completedLessonIds.length}/${ISLAMIC_LESSONS.length}`}
+            </div>
+          )
+        }
+      >
+        {/* Live Universal Search Bar on Learn Hub when Search icon tapped */}
+        {tab === 'Hub' && hubSearchOpen && (
+          <div className="pt-0.5 pb-1">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#FDE68A]/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                autoFocus
+                value={hubSearchQuery}
+                onChange={(e) => setHubSearchQuery(e.target.value)}
+                placeholder="Search Hifz, lessons, stories, Quran words..."
+                className="w-full min-h-[44px] rounded-full bg-[#051E13]/85 border border-[#DFB958]/45 text-white placeholder:text-emerald-100/65 pl-10 pr-10 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#F5B935]/60"
+              />
+              {hubSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setHubSearchQuery('')}
+                  aria-label="Clear Learn search"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-emerald-100/80 hover:text-white absolute right-1.5 top-1/2 -translate-y-1/2"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Learn Hub Quick Switcher (1-tap access to Hifz, Progress, Duas, 99 Names, Seerah & Quizzes) */}
-        <div className="px-4 pb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {[
-            { id: 'lessons' as const, label: 'Lessons', active: true },
-            { id: 'hifz' as const, label: 'Hifz Studio', active: false },
-            { id: 'duas' as const, label: 'Duas', active: false },
-            { id: 'names99' as const, label: '99 Names', active: false },
-            { id: 'seerah' as const, label: 'Seerah', active: false },
-            { id: 'quizzes' as const, label: 'Quizzes', active: false },
-            { id: 'progress' as const, label: 'Progress', active: false },
-          ].map((hubItem) => (
-            <button
-              key={hubItem.id}
-              type="button"
-              onClick={() => {
-                if (!hubItem.active) {
+        {/* Flagship 3-Segment Golden Pill Switcher shown on sub-tabs (Lessons / Top 600 / Stories) */}
+        {tab !== 'Hub' && (
+          <div className="grid grid-cols-3 gap-1 bg-[#051E13]/80 border border-[#DFB958]/25 p-1 rounded-full shadow-inner">
+            {[
+              { id: 'Hub' as const, label: 'Learn Hub', active: false },
+              { id: 'All' as const, label: 'Lessons', active: isLessonsMode },
+              { id: 'Vocab600' as const, label: 'Top 600', active: tab === 'Vocab600' },
+            ].map((seg) => (
+              <button
+                key={seg.id}
+                type="button"
+                onClick={() => {
                   void triggerLightHaptic();
-                  setAdultRoute(hubItem.id);
-                }
-              }}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition active:scale-95 ${
-                hubItem.active
-                  ? 'bg-amber-400 text-emerald-950 shadow-2xs'
-                  : 'bg-white/10 text-emerald-50 hover:bg-white/20 border border-white/15'
-              }`}
-            >
-              {hubItem.label}
-            </button>
-          ))}
-        </div>
+                  setTab(seg.id);
+                  setActiveLessonId(null);
+                  setActiveStoryId(null);
+                  setCheckSelected(null);
+                }}
+                className={`min-h-[40px] px-2.5 py-1.5 rounded-full text-xs font-extrabold transition whitespace-nowrap active:scale-95 ${
+                  seg.active
+                    ? 'bg-gradient-to-b from-[#FDE073] via-[#F5B935] to-[#E5A31E] text-[#112A1E] shadow-[0_3px_10px_rgba(245,185,53,0.35)]'
+                    : 'text-emerald-100/90 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {seg.label}
+              </button>
+            ))}
+          </div>
+        )}
 
-        <div className="mx-4 flex items-center gap-1.5 overflow-x-auto bg-black/25 p-1 rounded-full">
-          {(['All', 'Aqidah', 'Akhlaq', 'Fiqh', 'Vocab600'] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => {
-                setTab(item);
-                setActiveLessonId(null);
-                setCheckSelected(null);
-              }}
-              className={`px-3 py-1.5 rounded-full text-xs font-extrabold transition whitespace-nowrap flex-1 ${
-                tab === item
-                  ? 'bg-amber-400 text-emerald-950 shadow-xs'
-                  : 'text-emerald-100 hover:bg-white/10'
-              }`}
-            >
-              {item === 'Vocab600' ? '600 Words' : item}
-            </button>
-          ))}
-        </div>
-      </div>
+        {/* Category Filter Strip only when browsing Islamic Lessons */}
+        {isLessonsMode && !activeLesson && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+            {(['All', 'Aqidah', 'Akhlaq', 'Fiqh'] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  setTab(item);
+                  setActiveLessonId(null);
+                  setCheckSelected(null);
+                }}
+                className={`min-h-[36px] px-3.5 py-1 rounded-full text-xs font-extrabold transition whitespace-nowrap flex-1 ${
+                  tab === item
+                    ? 'bg-white/20 text-[#FDE68A] border border-[#DFB958]/50'
+                    : 'bg-white/8 text-emerald-100/85 hover:bg-white/15 border border-transparent'
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        )}
+      </FlagshipScreenHeader>
 
-      {/* Persistent Sticky Curriculum & Recitation Progress Indicator (stays visible even while scrolling or when audio mini-player is minimized) */}
-      {(() => {
+      {/* Persistent Sticky Curriculum & Recitation Progress Indicator (shown on Lessons view) */}
+      {isLessonsMode && (() => {
         const curriculumPct = Math.round(
           (completedLessonIds.length / Math.max(1, ISLAMIC_LESSONS.length)) * 100
         );
@@ -373,6 +582,302 @@ export const AdultLessonsScreen: React.FC<{
               </span>
             </button>
           </div>
+        ) : tab === 'Hub' ? (
+          hubSearchOpen && normalizedHubQuery ? (
+            <div className="space-y-4 max-w-4xl mx-auto">
+              {matchedHubModules.length === 0 &&
+              matchedHubLessons.length === 0 &&
+              matchedHubStories.length === 0 &&
+              matchedHubWords.length === 0 ? (
+                <div className="rounded-[22px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] p-6 text-center space-y-1.5">
+                  <p className="text-sm font-extrabold text-[var(--text-primary)]">
+                    No Learn results for &ldquo;{hubSearchQuery}&rdquo;
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Try searching Hifz, Seerah, Wudu, Prophet Yusuf, or a Quran word.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {matchedHubModules.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)] px-1">
+                        Learning Tools ({matchedHubModules.length})
+                      </p>
+                      <div className="rounded-[20px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] divide-y divide-[var(--divider)] overflow-hidden">
+                        {matchedHubModules.map((mod) => (
+                          <button
+                            key={mod.label}
+                            type="button"
+                            onClick={() => {
+                              setHubSearchOpen(false);
+                              setHubSearchQuery('');
+                              mod.action();
+                            }}
+                            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6EC]/80 dark:hover:bg-white/5 transition"
+                          >
+                            <div>
+                              <p className="text-sm font-extrabold text-[var(--text-primary)]">{mod.label}</p>
+                              <p className="text-xs text-[var(--text-secondary)]">{mod.kind}</p>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-[#14532D] dark:text-emerald-300 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {matchedHubLessons.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)] px-1">
+                        Islamic Lessons ({matchedHubLessons.length})
+                      </p>
+                      <div className="rounded-[20px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] divide-y divide-[var(--divider)] overflow-hidden">
+                        {matchedHubLessons.map((l) => (
+                          <button
+                            key={l.id}
+                            type="button"
+                            onClick={() => {
+                              setHubSearchOpen(false);
+                              setHubSearchQuery('');
+                              setTab('All');
+                              setActiveLessonId(l.id);
+                            }}
+                            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6EC]/80 dark:hover:bg-white/5 transition"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-extrabold text-[var(--text-primary)] truncate">{l.title}</p>
+                              <p className="text-xs text-[var(--text-secondary)] truncate">{l.category} · {l.durationMin} min</p>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-[#14532D] dark:text-emerald-300 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {matchedHubStories.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)] px-1">
+                        Islamic Stories ({matchedHubStories.length})
+                      </p>
+                      <div className="rounded-[20px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] divide-y divide-[var(--divider)] overflow-hidden">
+                        {matchedHubStories.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              setHubSearchOpen(false);
+                              setHubSearchQuery('');
+                              setTab('Stories');
+                              setActiveStoryId(s.id);
+                            }}
+                            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6EC]/80 dark:hover:bg-white/5 transition"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-extrabold text-[var(--text-primary)] truncate">{s.title}</p>
+                              <p className="text-xs text-[var(--text-secondary)] truncate">{s.category} · {s.duration}</p>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-[#14532D] dark:text-emerald-300 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {matchedHubWords.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)] px-1">
+                        Top 600 Quran Words ({matchedHubWords.length})
+                      </p>
+                      <div className="rounded-[20px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] divide-y divide-[var(--divider)] overflow-hidden">
+                        {matchedHubWords.map((w) => (
+                          <button
+                            key={w.id}
+                            type="button"
+                            onClick={() => {
+                              setHubSearchOpen(false);
+                              setHubSearchQuery('');
+                              setTab('Vocab600');
+                            }}
+                            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6EC]/80 dark:hover:bg-white/5 transition"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-extrabold text-[var(--text-primary)] truncate">
+                                {w.transliteration} — {w.meaning}
+                              </p>
+                            </div>
+                            <span className="font-arabic text-lg font-bold text-[#14532D] dark:text-[#FDE68A] shrink-0">
+                              {w.arabic}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <LearnHubOverview
+              words={TOP_QURAN_VOCAB}
+              masteredVocabIds={masteredVocabIds}
+              completedLessonIds={completedLessonIds}
+              hifzPlans={hifzPlans}
+              revisionItems={revisionItems}
+              bookmarksCount={bookmarks.length}
+              notesCount={personalNotes.length}
+              studiedNames99Count={studiedNames99Numbers.length}
+              seerahMilestoneCount={seerahMilestoneIds.length}
+              streakDays={user.streakDays}
+              onOpenTop600={() => setTab('Vocab600')}
+              onOpenLessonsList={() => setTab('All')}
+              onOpenStories={() => {
+                setTab('Stories');
+                setActiveStoryId(null);
+              }}
+              onOpenHifzStudio={() => setHifzStudioModalOpen(true)}
+              onOpenQuranVocabulary={() => setQuranVocabModalOpen(true)}
+              onOpenRecitationPractice={() => setRecitationModalOpen(true)}
+              onOpenSurahMemorization={() => setMemorizationModalOpen(true)}
+              onContinueJourney={handleContinueJourney}
+              onSelectRoute={setAdultRoute}
+              onOpenSpecialModule={triggerSpecialModule}
+              overlapHeader={!hubSearchOpen}
+            />
+          )
+        ) : isStoriesMode ? (
+          activeStory ? (
+            <div className="max-w-3xl mx-auto rounded-[24px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] overflow-hidden shadow-xs">
+              <div className="relative h-48 sm:h-56 overflow-hidden bg-[#0B3320]">
+                <img
+                  src={getStoryCoverArtwork(activeStory)}
+                  alt={activeStory.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#062216]/90 via-[#062216]/30 to-transparent" />
+                <div className="absolute bottom-3.5 left-4 right-4 text-white">
+                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#F5B935] text-[#112A1E] text-[11px] font-extrabold mb-1.5">
+                    {activeStory.category} · {activeStory.duration}
+                  </span>
+                  <h2 className="text-xl font-extrabold leading-snug">{activeStory.title}</h2>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#14532D] dark:text-emerald-300">
+                  <span>{activeStory.authenticityLabel}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStoryId(null)}
+                    className="underline min-h-[36px] px-1"
+                  >
+                    ← All Stories
+                  </button>
+                </div>
+
+                <div className="space-y-3 text-sm text-[var(--text-primary)] leading-relaxed">
+                  {activeStory.pages.map((para, i) => (
+                    <p
+                      key={i}
+                      className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3.5"
+                    >
+                      {para}
+                    </p>
+                  ))}
+                </div>
+
+                <div className="rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/30 p-4">
+                  <p className="text-xs font-extrabold text-amber-900 dark:text-amber-300">
+                    Moral &amp; Reflection
+                  </p>
+                  <p className="text-xs text-amber-950 dark:text-amber-100 mt-1 leading-relaxed">
+                    {activeStory.moral}
+                  </p>
+                </div>
+
+                <VerifiedSourceFooter
+                  source={activeStory.authenticityLabel || 'Verified Islamic Heritage'}
+                  reference={activeStory.sourceReference || 'Quran & Classical Seerah Sources'}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setActiveStoryId(null)}
+                  className="w-full min-h-[46px] rounded-full bg-[#14532D] text-white font-extrabold text-xs hover:bg-emerald-800 transition"
+                >
+                  Back to Islamic Stories Library
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="max-w-4xl mx-auto space-y-3.5">
+              {/* Filter Pills + Search */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {(['All', 'Prophets', 'Companions', 'Character'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setStoryFilter(cat)}
+                    className={`min-h-[38px] px-3.5 rounded-full text-xs font-extrabold transition whitespace-nowrap ${
+                      storyFilter === cat
+                        ? 'bg-[#14532D] text-white shadow-xs'
+                        : 'bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={storySearch}
+                  onChange={(e) => setStorySearch(e.target.value)}
+                  placeholder="Search stories of Prophets, Sahaba & character..."
+                  className="w-full min-h-[44px] rounded-full bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] pl-10 pr-4 py-2 text-xs font-medium"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {filteredStories.map((story) => (
+                  <button
+                    key={story.id}
+                    type="button"
+                    onClick={() => {
+                      void triggerLightHaptic();
+                      setActiveStoryId(story.id);
+                    }}
+                    className="rounded-[20px] bg-[var(--bg-surface)] border border-[#EAE0CA] dark:border-[var(--border-subtle)] hover:border-[#DFB958] p-3 flex items-center gap-3 text-left shadow-[0_3px_10px_rgba(20,55,35,0.05)] dark:shadow-none active:scale-[0.98] transition"
+                  >
+                    <img
+                      src={getStoryCoverArtwork(story)}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 rounded-2xl object-cover shrink-0 border border-[#EAE0CA] dark:border-[var(--border-subtle)]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-extrabold text-[#14532D] dark:text-[#FDE68A]">
+                        {story.category} · {story.duration}
+                      </p>
+                      <p className="text-sm font-extrabold text-[var(--text-primary)] leading-snug line-clamp-1 mt-0.5">
+                        {story.title}
+                      </p>
+                      <p className="text-xs text-[var(--text-secondary)] line-clamp-2 mt-0.5">
+                        {story.summary}
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#14532D]/60 dark:text-emerald-200/60 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )
         ) : tab === 'Vocab600' ? (
           <QuranVocabMasteryView
             words={TOP_QURAN_VOCAB}
@@ -499,6 +1004,56 @@ export const AdultLessonsScreen: React.FC<{
         skipParentGate
         triggerReason="Unlock all High-Frequency Quranic Words, Word-by-Word Hifz Studio, and Retention Analytics with Adult Quran Plus (₹99/yr) or Family Plus (₹199/yr)."
       />
+
+      {/* Dedicated Full-Screen Hifz Studio Shadow-Blur Recall Window */}
+      <HifzStudioModal
+        open={hifzStudioModalOpen}
+        onClose={() => setHifzStudioModalOpen(false)}
+        user={user}
+        hifzPlans={hifzPlans}
+        revisionItems={revisionItems}
+        onUpdateHifzProgress={updateHifzProgress}
+        onAddHifzPlan={addHifzPlan}
+        onRecordRevisionAttempt={recordRevisionAttempt}
+        onOpenFullHifzRoute={() => {
+          window.dispatchEvent(new CustomEvent('ilmizo:open-hifz-tab', { detail: 'My Hifz' }));
+          setAdultRoute('hifz');
+        }}
+      />
+
+      {/* Dedicated Full-Screen Quran Vocabulary Flip Deck & Meaning Sprint Window */}
+      <QuranVocabularyModal
+        open={quranVocabModalOpen}
+        onClose={() => setQuranVocabModalOpen(false)}
+        words={TOP_QURAN_VOCAB}
+        masteredVocabIds={masteredVocabIds}
+        onToggleMastered={toggleVocabMastered}
+        freeVocabLimit={FREE_VOCAB_LIMIT}
+        adultPlusUnlocked={adultPlusUnlocked}
+        onOpenPaywall={() => {
+          setQuranVocabModalOpen(false);
+          setVocabPaywallOpen(true);
+        }}
+      />
+
+      {/* Dedicated Blind Recitation Practice Window (Hidden Surah -> Reveal only on right recitation) */}
+      <RecitationPracticeModal
+        open={recitationModalOpen}
+        onClose={() => setRecitationModalOpen(false)}
+        user={user}
+        initialSurahNumber={user.lastRead.surahNumber || 1}
+      />
+
+      {/* Dedicated 3-Step Scientific Surah Memorization Challenge Window */}
+      <SurahMemorizationModal
+        open={memorizationModalOpen}
+        onClose={() => setMemorizationModalOpen(false)}
+        user={user}
+        onOpenFullHifzStudio={() => {
+          window.dispatchEvent(new CustomEvent('ilmizo:open-hifz-tab', { detail: 'My Hifz' }));
+          setAdultRoute('hifz');
+        }}
+      />
     </div>
   );
 };
@@ -552,7 +1107,8 @@ export const ADULT_QUIZ_CARDS: AdultQuizCardConfig[] = [
 
 export const AdultQuizzesScreen: React.FC = () => {
   const { quizAttempts, recordQuizAttempt, registerSubScreenBackHandler } = useIlmizo();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const quizUi = getDeepUiCopy(language);
   const [filter, setFilter] = useState<'All' | 'Beginner' | 'Intermediate'>('All');
   const [activePackId, setActivePackId] = useState<string | null>(null);
   const [qIndex, setQIndex] = useState(0);
@@ -600,28 +1156,32 @@ export const AdultQuizzesScreen: React.FC = () => {
   );
 
   return (
-    <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 10: Quizzes Header */}
-      <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] dark:from-[#0A261A] dark:to-[#0F3525] text-white rounded-b-[28px] pb-4 shadow-md border-b border-amber-400/15">
-        <MobileStatusBar time="9:31" light />
-        <div className="flex items-center justify-between px-4 pt-1 pb-3">
-          <ScreenBackButton variant="dark" />
-          <h1 className="text-lg font-extrabold">{t('quizzes')}</h1>
-          <div className="min-w-[44px] h-9 px-2.5 rounded-full bg-white/10 flex items-center justify-center text-xs font-extrabold text-amber-300 tabular-nums">
+    <div className="pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip transition-colors">
+      {/* Screen 10: Flagship Quizzes Header */}
+      <FlagshipScreenHeader
+        bannerOpacity="vibrant"
+        title={t('quizzes')}
+        subtitle={quizUi.quizzesSubtitle}
+        rightSlot={
+          <div className="min-w-[44px] min-h-[36px] px-2.5 rounded-full bg-[#082B1B]/75 border border-[#DFB958]/70 flex items-center justify-center text-xs font-extrabold text-[#FDE68A] tabular-nums">
             {quizAttempts.length}
           </div>
-        </div>
+        }
+      >
         {!activePack && (
-          <div className="mx-4 grid grid-cols-3 gap-1.5 bg-black/25 p-1 rounded-full">
+          <div className="grid grid-cols-3 gap-1.5 bg-[#051E13]/80 border border-[#DFB958]/25 p-1 rounded-full">
             {(['All', 'Beginner', 'Intermediate'] as const).map((lvl) => (
               <button
                 key={lvl}
                 type="button"
-                onClick={() => setFilter(lvl)}
-                className={`py-1.5 rounded-full text-xs font-extrabold transition ${
+                onClick={() => {
+                  void triggerSelectionHaptic();
+                  setFilter(lvl);
+                }}
+                className={`min-h-[38px] py-1.5 rounded-full text-xs font-extrabold transition active:scale-95 ${
                   filter === lvl
-                    ? 'bg-amber-400 text-emerald-950 shadow-xs'
-                    : 'text-emerald-100 hover:bg-white/10'
+                    ? 'bg-gradient-to-b from-[#FDE073] via-[#F5B935] to-[#E5A31E] text-[#112A1E] shadow-[0_3px_10px_rgba(245,185,53,0.35)]'
+                    : 'text-emerald-100/90 hover:bg-white/10'
                 }`}
               >
                 {lvl}
@@ -629,9 +1189,9 @@ export const AdultQuizzesScreen: React.FC = () => {
             ))}
           </div>
         )}
-      </div>
+      </FlagshipScreenHeader>
 
-      <div className="px-4 pt-4 space-y-4">
+      <div className="px-4 pt-4 space-y-4 max-w-4xl mx-auto">
         {activePack && activeQuestions.length === 0 ? (
           <div className="rounded-3xl bg-[var(--bg-surface)] p-6 shadow-xs border border-[var(--border-subtle)] text-center space-y-3">
             <p className="text-sm font-extrabold text-[var(--text-primary)]">
@@ -856,6 +1416,8 @@ export const AdultProgressScreen: React.FC = () => {
     learningEvents,
     dailyVerseActivity,
   } = useIlmizo();
+  const { language } = useTranslation();
+  const progressUi = getDeepUiCopy(language);
   const [tab, setTab] = useState<'Overview' | 'Streak' | 'Achievements'>('Overview');
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'all_time'>('weekly');
 
@@ -925,34 +1487,36 @@ export const AdultProgressScreen: React.FC = () => {
   ];
 
   return (
-    <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 11: My Progress */}
-      <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] dark:from-[#0A261A] dark:to-[#0F3525] text-white rounded-b-[28px] pb-4 shadow-md border-b border-amber-400/15">
-        <MobileStatusBar time="9:31" light />
-        <div className="flex items-center justify-between px-4 pt-1 pb-3">
-          <ScreenBackButton variant="dark" />
-          <h1 className="text-lg font-extrabold">My Progress</h1>
-          <SyncStatusBadge compact />
-        </div>
-        <div className="mx-4 grid grid-cols-3 gap-1.5 bg-black/25 p-1 rounded-full">
+    <div className="pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip transition-colors">
+      {/* Screen 11: Flagship My Progress Header */}
+      <FlagshipScreenHeader
+        bannerOpacity="vibrant"
+        title={progressUi.myProgressTitle}
+        subtitle={progressUi.myProgressSubtitle}
+        rightSlot={<SyncStatusBadge compact />}
+      >
+        <div className="grid grid-cols-3 gap-1.5 bg-[#051E13]/80 border border-[#DFB958]/25 p-1 rounded-full">
           {(['Overview', 'Streak', 'Achievements'] as const).map((tName) => (
             <button
               key={tName}
               type="button"
-              onClick={() => setTab(tName)}
-              className={`py-1.5 rounded-full text-xs font-extrabold transition ${
+              onClick={() => {
+                void triggerSelectionHaptic();
+                setTab(tName);
+              }}
+              className={`min-h-[38px] py-1.5 rounded-full text-xs font-extrabold transition active:scale-95 ${
                 tab === tName
-                  ? 'bg-amber-400 text-emerald-950 shadow-xs'
-                  : 'text-emerald-100 hover:bg-white/10'
+                  ? 'bg-gradient-to-b from-[#FDE073] via-[#F5B935] to-[#E5A31E] text-[#112A1E] shadow-[0_3px_10px_rgba(245,185,53,0.35)]'
+                  : 'text-emerald-100/90 hover:bg-white/10'
               }`}
             >
               {tName}
             </button>
           ))}
         </div>
-      </div>
+      </FlagshipScreenHeader>
 
-      <div className="px-4 pt-4 space-y-3.5">
+      <div className="px-4 pt-4 space-y-3.5 max-w-4xl mx-auto">
         {tab === 'Overview' && (
           <>
             {/* Period Filter: Daily | Weekly | Monthly | All-Time */}
@@ -1228,6 +1792,8 @@ export const AdultProgressScreen: React.FC = () => {
 
 export const AdultQiblaScreen: React.FC = () => {
   const { setAdultRoute, user, updateUser } = useIlmizo();
+  const { language } = useTranslation();
+  const qiblaUi = getDeepUiCopy(language);
   const [selectedCity, setSelectedCity] = useState(user.city || 'Jamshedpur');
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [liveBearing, setLiveBearing] = useState<{
@@ -1244,7 +1810,7 @@ export const AdultQiblaScreen: React.FC = () => {
     { bearing: number; dir: string; distKm: number; lat: number; lon: number }
   > = {
     Jamshedpur: { bearing: 278, dir: '278° WNW', distKm: 4720, lat: 22.8046, lon: 86.2029 },
-    NewDelhi: { bearing: 266, dir: '266° W', distKm: 3815, lat: 28.6139, lon: 77.209 },
+    'New Delhi': { bearing: 266, dir: '266° W', distKm: 3815, lat: 28.6139, lon: 77.209 },
     Mumbai: { bearing: 280, dir: '280° WNW', distKm: 3520, lat: 19.076, lon: 72.8777 },
     London: { bearing: 119, dir: '119° ESE', distKm: 4790, lat: 51.5072, lon: -0.1276 },
     Istanbul: { bearing: 151, dir: '151° SSE', distKm: 2400, lat: 41.0082, lon: 28.9784 },
@@ -1320,91 +1886,113 @@ export const AdultQiblaScreen: React.FC = () => {
     360 - Math.abs(info.bearing - deviceHeading)
   );
   const isAlignedWithQibla = angularDiff <= 6;
+  const prevQiblaAlignedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (isAlignedWithQibla && !prevQiblaAlignedRef.current) {
+      void triggerSuccessHaptic();
+      playGentleCelebrationChime('star');
+    }
+    prevQiblaAlignedRef.current = isAlignedWithQibla;
+  }, [isAlignedWithQibla]);
 
   return (
-    <div className="pb-20 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 12: 3D Qibla Kaaba Compass */}
-      <div className="relative overflow-hidden bg-[#0F3826] text-white rounded-b-[32px] shadow-lg h-[410px]">
-        <img
-          src="/assets/illustrations/adult_qibla_compass.webp"
-          alt="3D Kaaba Qibla Compass"
-          loading="lazy"
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-        />
-        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#071F15]/90 via-[#071F15]/45 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--bg-app)] to-transparent" />
-
-        {/* Live Rotating Golden Qibla Pointer Overlay */}
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none pt-14">
-          <div
-            className={`w-60 h-60 rounded-full border-2 transition-all duration-300 flex items-center justify-center relative ${
-              isAlignedWithQibla
-                ? 'border-emerald-400 shadow-[0_0_35px_rgba(52,211,153,0.75)]'
-                : 'border-amber-300/40'
-            }`}
-            style={{ transform: `rotate(${relativeNeedleRotation}deg)` }}
+    <div className="pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip transition-colors">
+      {/* Flagship Worship Hub Qibla Header */}
+      <FlagshipScreenHeader
+        bannerOpacity="vibrant"
+        title={qiblaUi.qiblaTitle}
+        subtitle={qiblaUi.qiblaSubtitle}
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => {
+              void triggerSelectionHaptic();
+              handleUseLiveGps();
+            }}
+            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[#082B1B]/75 border border-[#DFB958]/70 hover:bg-white/10 text-[#FDE68A] flex items-center justify-center active:scale-95 transition"
+            title="Calibrate from Live GPS"
+            aria-label="Calibrate Qibla from Live GPS"
           >
-            {/* Golden North/Qibla Arrow Tip */}
-            <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center">
+            <LocateFixed className="w-4 h-4" />
+          </button>
+        }
+      >
+        <WorshipHubTabs activeRoute="qibla" onSelectRoute={setAdultRoute} variant="dark" />
+      </FlagshipScreenHeader>
+
+      <div className="px-4 pt-4 space-y-3.5 max-w-4xl mx-auto">
+        {/* Framed 3D Qibla Compass & Live Bearing Card */}
+        <section
+          aria-label="Qibla Compass Dial"
+          className="rounded-[24px] bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] p-3.5 shadow-[0_6px_22px_rgba(18,52,32,0.08)] dark:shadow-none space-y-3.5"
+        >
+          <div className="relative overflow-hidden rounded-[20px] bg-[#0B2E1E] border border-[#C6DFB8]/50 dark:border-emerald-800/60 h-[268px] sm:h-[300px]">
+            <img
+              src="/assets/illustrations/adult_qibla_compass.webp"
+              alt="3D Kaaba Qibla Compass"
+              loading="lazy"
+              decoding="async"
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#072215]/35 via-transparent to-[#072215]/55 pointer-events-none" />
+
+            {/* Live Rotating Golden/Emerald Qibla Pointer Ring */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
               <div
-                className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider shadow-md border ${
+                className={`w-48 h-48 sm:w-52 sm:h-52 rounded-full border-2 transition-all duration-300 flex items-center justify-center relative ${
                   isAlignedWithQibla
-                    ? 'bg-emerald-500 text-emerald-950 border-white'
-                    : 'bg-amber-400 text-emerald-950 border-amber-100'
+                    ? 'border-emerald-400 shadow-[0_0_32px_rgba(52,211,153,0.75)]'
+                    : 'border-amber-300/60'
                 }`}
+                style={{ transform: `rotate(${relativeNeedleRotation}deg)` }}
               >
-                {isAlignedWithQibla ? '🕋 Aligned' : '🕋 Qibla'}
+                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center">
+                  <div
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider shadow-md border ${
+                      isAlignedWithQibla
+                        ? 'bg-emerald-400 text-emerald-950 border-white'
+                        : 'bg-gradient-to-b from-[#FDE073] to-[#F5B935] text-[#112A1E] border-amber-100'
+                    }`}
+                  >
+                    {isAlignedWithQibla ? 'Aligned' : 'Qibla'}
+                  </div>
+                  <div
+                    className={`w-0 h-0 border-l-[7px] border-l-transparent border-r-[7px] border-r-transparent border-b-[11px] ${
+                      isAlignedWithQibla ? 'border-b-emerald-400' : 'border-b-amber-400'
+                    }`}
+                  />
+                </div>
               </div>
-              <div
-                className={`w-0 h-0 border-l-[7px] border-l-transparent border-r-[7px] border-r-transparent border-b-[12px] ${
-                  isAlignedWithQibla ? 'border-b-emerald-400' : 'border-b-amber-400'
-                }`}
-              />
             </div>
           </div>
-        </div>
 
-        <div className="relative z-10">
-          <MobileStatusBar time="9:31" light />
-          <div className="flex items-center justify-between px-4 pt-1">
-            <ScreenBackButton variant="dark" />
-            <h1 className="text-lg font-extrabold text-amber-200 drop-shadow-md">Qibla</h1>
-            <button
-              type="button"
-              onClick={handleUseLiveGps}
-              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-black/35 backdrop-blur-xs flex items-center justify-center border border-amber-300/40 text-amber-300 transition active:scale-95"
-              title="Calibrate from Live GPS"
-            >
-              <LocateFixed className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="px-5 pt-2 text-center space-y-3">
-        <div>
-          <div className="flex items-center justify-center gap-2">
-            <p className="text-3xl font-extrabold text-[var(--text-primary)] tabular-nums">{info.dir}</p>
-            {isAlignedWithQibla && (
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-600/50 text-[#14532D] dark:text-emerald-200 text-[11px] font-extrabold">
-                Facing Kaaba ✓
+          {/* Crisp Sage Bearing Summary matching Salah Next Prayer Card */}
+          <div className="text-center space-y-1.5">
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <span className="inline-flex items-center justify-center rounded-[14px] bg-[#D6E9C9] dark:bg-emerald-900/60 border border-[#C3DFB2] dark:border-emerald-700/50 px-4 py-1.5 text-[22px] font-extrabold tracking-tight text-[#112A1E] dark:text-[#FDE68A] tabular-nums">
+                {info.dir}
               </span>
+              {isAlignedWithQibla && (
+                <span className="px-3 py-1 rounded-full bg-gradient-to-r from-[#14532D] to-[#166534] border border-[#F5B921]/70 text-[#FDE68A] text-xs font-extrabold shadow-sm">
+                  Locked on Qibla ✓
+                </span>
+              )}
+            </div>
+            <p className="text-xs font-semibold text-[#3B5446] dark:text-emerald-100/85 leading-snug">
+              From {selectedCity} · {info.distKm.toLocaleString()} km to Makkah
+            </p>
+            {gpsStatus && (
+              <p className="text-xs font-bold text-[#14532D] dark:text-emerald-200 bg-[#EAF4E2] dark:bg-emerald-900/40 border border-[#C6DFB8] dark:border-emerald-700/40 rounded-2xl px-3.5 py-2 text-left leading-snug">
+                {gpsStatus}
+              </p>
             )}
           </div>
-          <p className="text-xs font-semibold text-[var(--text-secondary)] mt-0.5">
-            From your location ({selectedCity}) · {info.distKm.toLocaleString()} km to Makkah
-          </p>
-          {gpsStatus && (
-            <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-700/40 rounded-xl px-3 py-1.5 mt-1.5">
-              {gpsStatus}
-            </p>
-          )}
-        </div>
+        </section>
 
         {/* Interactive Phone Heading Calibrator */}
-        <div className="rounded-2xl bg-[var(--bg-surface)] px-3.5 py-2.5 border border-[var(--border-subtle)] shadow-2xs space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-bold text-[var(--text-secondary)]">
+        <div className="rounded-[22px] bg-[var(--bg-surface)] px-4 py-3.5 border border-[#E5E5D8] dark:border-[var(--border-subtle)] shadow-[0_4px_14px_rgba(18,52,32,0.05)] dark:shadow-none space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--text-secondary)]">
             <span>
               Phone Heading:{' '}
               <strong className="text-[var(--text-primary)] tabular-nums">{deviceHeading}°</strong>
@@ -1412,10 +2000,13 @@ export const AdultQiblaScreen: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => setDeviceHeading(info.bearing)}
-              className="text-xs font-extrabold text-[#14532D] dark:text-amber-300 underline"
+              onClick={() => {
+                void triggerSuccessHaptic();
+                setDeviceHeading(info.bearing);
+              }}
+              className="min-h-[36px] px-3 rounded-full bg-[#EAF4E2] dark:bg-emerald-900/50 border border-[#C3DFB2] dark:border-emerald-700/50 text-xs font-extrabold text-[#14532D] dark:text-[#FDE68A] whitespace-nowrap active:scale-95 transition"
             >
-              Snap to Qibla ({info.bearing}°)
+              Snap to {info.bearing}°
             </button>
           </div>
           <input
@@ -1425,25 +2016,27 @@ export const AdultQiblaScreen: React.FC = () => {
             value={deviceHeading}
             onChange={(e) => setDeviceHeading(Number(e.target.value))}
             aria-label="Rotate Compass Heading"
-            className="w-full accent-[#14532D] dark:accent-amber-400 cursor-pointer h-1.5"
+            className="w-full accent-[#14532D] dark:accent-amber-400 cursor-pointer h-2"
           />
         </div>
 
-        <div className="flex flex-wrap justify-center gap-1.5">
+        {/* City Preset Selector */}
+        <div className="flex flex-wrap justify-center gap-2">
           {Object.keys(cityBearings).map((city) => (
             <button
               key={city}
               type="button"
               onClick={() => {
+                void triggerSelectionHaptic();
                 setLiveBearing(null);
                 setSelectedCity(city);
                 updateUser({ city });
                 setGpsStatus(null);
               }}
-              className={`min-h-[36px] px-3.5 py-1 rounded-full text-xs font-bold transition ${
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-extrabold transition active:scale-95 ${
                 selectedCity === city
-                  ? 'bg-[#14532D] text-white shadow-2xs'
-                  : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                  ? 'bg-[#14532D] text-white shadow-xs'
+                  : 'bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] text-[#2B4536] dark:text-emerald-100/85'
               }`}
             >
               {city}
@@ -1451,34 +2044,39 @@ export const AdultQiblaScreen: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex items-center justify-center gap-2">
+        {/* Action Row: GPS/Compass + Map Details */}
+        <div className="grid grid-cols-1 min-[350px]:grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => {
+              void triggerSelectionHaptic();
               handleUseLiveGps();
               requestCompassSensor();
             }}
-            className="min-h-[44px] px-4 py-2.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[#14532D] dark:text-emerald-300 font-extrabold text-xs shadow-2xs inline-flex items-center gap-1.5"
+            className="min-h-[46px] px-4 py-2.5 rounded-full bg-[var(--bg-surface)] border border-[#BFD8B6] dark:border-[var(--border-subtle)] text-[#14532D] dark:text-emerald-200 font-extrabold text-xs shadow-xs inline-flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
-            <LocateFixed className="w-3.5 h-3.5" />
-            <span>Use GPS & Compass</span>
+            <LocateFixed className="w-4 h-4 shrink-0" />
+            <span>Use GPS &amp; Compass</span>
           </button>
           <button
             type="button"
-            onClick={() => setShowAlignmentDetails(!showAlignmentDetails)}
-            className="min-h-[44px] px-6 py-2.5 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#F59E0B] to-[#D97706] text-emerald-950 font-extrabold text-xs shadow-md inline-flex items-center gap-2"
+            onClick={() => {
+              void triggerSelectionHaptic();
+              setShowAlignmentDetails(!showAlignmentDetails);
+            }}
+            className="min-h-[46px] px-4 py-2.5 rounded-full bg-gradient-to-b from-[#175B32] to-[#0D3D20] text-white font-extrabold text-xs shadow-[0_3px_10px_rgba(20,83,45,0.28)] inline-flex items-center justify-center gap-1.5 active:scale-95 transition"
           >
-            <span>{showAlignmentDetails ? 'Hide Map Info' : 'View Map'}</span>
-            <ArrowRight className="w-4 h-4" />
+            <span>{showAlignmentDetails ? 'Hide Map Info' : 'View Map Details'}</span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
         </div>
 
         {showAlignmentDetails && (
-          <div className="rounded-2xl bg-[var(--bg-surface)] p-3.5 border border-[var(--border-subtle)] text-left text-xs space-y-2 shadow-2xs">
+          <div className="rounded-[22px] bg-[var(--bg-surface)] p-4 border border-[#E5E5D8] dark:border-[var(--border-subtle)] text-left text-xs space-y-2 shadow-[0_4px_14px_rgba(18,52,32,0.05)] dark:shadow-none">
             <p className="font-extrabold text-[var(--text-primary)]">
               Great-Circle Qibla Vector to Al-Masjid al-Haram
             </p>
-            <p className="text-[var(--text-secondary)]">
+            <p className="text-[var(--text-secondary)] leading-relaxed">
               Target: Holy Kaaba (21.4225° N, 39.8262° E) · Bearing:{' '}
               <strong className="tabular-nums text-[var(--text-primary)]">{info.bearing}°</strong> clockwise from True North.
             </p>
@@ -1492,7 +2090,7 @@ export const AdultQiblaScreen: React.FC = () => {
               href="https://www.google.com/maps/dir/?api=1&destination=21.4225,39.8262"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#14532D] dark:text-amber-300 underline pt-1"
+              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#14532D] dark:text-[#FDE68A] underline pt-1"
             >
               <span>Open Holy Kaaba in External Google Maps</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -1505,10 +2103,27 @@ export const AdultQiblaScreen: React.FC = () => {
 };
 
 export const AdultTasbihScreen: React.FC = () => {
-  const { setAdultRoute, user, incrementTasbih, resetTasbih, setActiveDhikr } = useIlmizo();
+  const { setAdultRoute, user, updateUser, incrementTasbih, resetTasbih, setActiveDhikr } =
+    useIlmizo();
+  const { language } = useTranslation();
+  const tasbihUi = getDeepUiCopy(language);
   const [tab, setTab] = useState<'Counter' | 'Guided' | 'Benefits'>('Counter');
   const [targetGoal, setTargetGoal] = useState<number>(33);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
+  const milestoneTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (milestoneTimerRef.current) window.clearTimeout(milestoneTimerRef.current);
+    };
+  }, []);
+
+  const showMilestone = (msg: string) => {
+    setMilestoneNotice(msg);
+    if (milestoneTimerRef.current) window.clearTimeout(milestoneTimerRef.current);
+    milestoneTimerRef.current = window.setTimeout(() => setMilestoneNotice(null), 3200);
+  };
 
   const dhikrList = [
     {
@@ -1529,63 +2144,113 @@ export const AdultTasbihScreen: React.FC = () => {
       meaning: 'Allah is the Greatest',
       target: 34,
     },
+    {
+      arabic: 'أَسْتَغْفِرُ اللَّهَ',
+      translit: 'Astaghfirullah',
+      meaning: 'I seek forgiveness from Allah',
+      target: 100,
+    },
+    {
+      arabic: 'اللَّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ',
+      translit: 'Salawat',
+      meaning: 'O Allah, send blessings upon Muhammad ﷺ',
+      target: 100,
+    },
+    {
+      arabic: 'لَا إِلَٰهَ إِلَّا اللَّهُ',
+      translit: 'La ilaha illallah',
+      meaning: 'There is no deity worthy of worship except Allah',
+      target: 100,
+    },
   ];
 
-  const activeDhikr = dhikrList[user.activeDhikrIndex] || dhikrList[0];
+  const activeIndex = user.activeDhikrIndex < dhikrList.length ? user.activeDhikrIndex : 0;
+  const activeDhikr = dhikrList[activeIndex] || dhikrList[0];
 
   const handleTapCounter = () => {
     setConfirmReset(false);
+    const activeTarget = tab === 'Guided' ? activeDhikr.target : targetGoal;
+    const nextVal = user.tasbihCount + 1;
+    if (nextVal >= activeTarget) {
+      void triggerSuccessHaptic();
+    } else {
+      void triggerLightHaptic();
+    }
     if ('vibrate' in navigator) {
       try {
-        navigator.vibrate(18);
+        navigator.vibrate(nextVal >= activeTarget ? [20, 40, 20] : 18);
       } catch {
         // ignore vibration restriction
       }
     }
-    const nextVal = user.tasbihCount + 1;
     incrementTasbih();
-    // In Guided mode, auto-advance through Tasbihat Fatima (33 -> 33 -> 34)
+    // In Guided mode, auto-advance smoothly through Tasbihat Fatima (33 -> 33 -> 34)
     if (tab === 'Guided' && nextVal >= activeDhikr.target) {
-      const nextIdx = (user.activeDhikrIndex + 1) % dhikrList.length;
+      const guidedIdx = activeIndex < 3 ? activeIndex : 0;
+      const nextIdx = (guidedIdx + 1) % 3;
+      showMilestone(
+        guidedIdx === 2
+          ? 'MashaAllah! Completed full Tasbihat Fatima (33 · 33 · 34).'
+          : `${activeDhikr.translit} (${activeDhikr.target}) complete · Next: ${dhikrList[nextIdx].translit}`
+      );
       setActiveDhikr(nextIdx);
       resetTasbih();
+    } else if (nextVal === activeTarget) {
+      showMilestone(`Alhamdulillah! Completed ${activeTarget}x ${activeDhikr.translit}.`);
     }
   };
 
-  return (
-    <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 13: Tasbih Counter */}
-      <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] dark:from-[#0A261A] dark:to-[#0F3525] text-white rounded-b-[28px] pb-4 shadow-md border-b border-amber-400/15">
-        <MobileStatusBar time="9:31" light />
-        <div className="flex items-center justify-between px-4 pt-1 pb-3">
-          <ScreenBackButton variant="dark" />
-          <h1 className="text-lg font-extrabold">Tasbih</h1>
-          <div className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-extrabold text-amber-300 tabular-nums">
-            Total: {user.tasbihTotal}
-          </div>
-        </div>
+  const handleUndoTap = () => {
+    if (user.tasbihCount <= 0) return;
+    void triggerLightHaptic();
+    setConfirmReset(false);
+    updateUser({
+      tasbihCount: Math.max(0, user.tasbihCount - 1),
+      tasbihTotal: Math.max(0, user.tasbihTotal - 1),
+    });
+  };
 
-        <div className="mx-4 grid grid-cols-3 gap-1.5 bg-black/25 p-1 rounded-full">
+  return (
+    <div className="pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip transition-colors">
+      {/* Flagship Worship Hub Tasbih Header */}
+      <FlagshipScreenHeader
+        bannerOpacity="vibrant"
+        title={tasbihUi.tasbihTitle}
+        subtitle={tasbihUi.tasbihSubtitle}
+        rightSlot={
+          <div className="min-h-[36px] px-2.5 rounded-full bg-[#082B1B]/75 border border-[#DFB958]/70 flex items-center justify-center text-[11px] font-extrabold text-[#FDE68A] tabular-nums whitespace-nowrap">
+            {user.tasbihTotal}
+          </div>
+        }
+      >
+        <WorshipHubTabs activeRoute="tasbih" onSelectRoute={setAdultRoute} variant="dark" />
+        <div className="grid grid-cols-3 gap-1.5 bg-[#051E13]/80 border border-[#DFB958]/25 p-1 rounded-full">
           {(['Counter', 'Guided', 'Benefits'] as const).map((tName) => (
             <button
               key={tName}
               type="button"
-              onClick={() => setTab(tName)}
-              className={`py-1.5 rounded-full text-xs font-extrabold transition ${
+              onClick={() => {
+                void triggerSelectionHaptic();
+                setTab(tName);
+                if (tName === 'Guided' && activeIndex >= 3) {
+                  setActiveDhikr(0);
+                }
+              }}
+              className={`min-h-[36px] py-1.5 rounded-full text-xs font-extrabold transition active:scale-95 ${
                 tab === tName
-                  ? 'bg-amber-400 text-emerald-950 shadow-xs'
-                  : 'text-emerald-100 hover:bg-white/10'
+                  ? 'bg-gradient-to-b from-[#FDE073] via-[#F5B935] to-[#E5A31E] text-[#112A1E] shadow-[0_3px_10px_rgba(245,185,53,0.35)]'
+                  : 'text-emerald-100/90 hover:bg-white/10'
               }`}
             >
               {tName}
             </button>
           ))}
         </div>
-      </div>
+      </FlagshipScreenHeader>
 
-      <div className="px-4 pt-5 text-center space-y-4">
+      <div className="px-4 pt-4 text-center space-y-3.5 max-w-4xl mx-auto">
         {tab === 'Benefits' ? (
-          <div className="rounded-3xl bg-[var(--bg-surface)] p-5 shadow-xs border border-[var(--border-subtle)] text-left space-y-2.5">
+          <div className="rounded-[24px] bg-[var(--bg-surface)] p-5 shadow-[0_4px_14px_rgba(18,52,32,0.06)] dark:shadow-none border border-[#E5E5D8] dark:border-[var(--border-subtle)] text-left space-y-2.5">
             <h2 className="text-base font-extrabold text-[var(--text-primary)]">
               Virtues of Tasbihat Fatima
             </h2>
@@ -1596,8 +2261,19 @@ export const AdultTasbihScreen: React.FC = () => {
           </div>
         ) : (
           <>
+            {milestoneNotice && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-2xl bg-[#14532D] text-white border border-[#DFB958]/60 px-4 py-2.5 text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm"
+              >
+                <CheckCircle2 className="w-4 h-4 text-[#FDE68A] shrink-0" />
+                <span>{milestoneNotice}</span>
+              </div>
+            )}
+
             {/* Active Dhikr Emerald & Gold Focus Card */}
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B2E1F] via-[#14532D] to-[#0F3826] border border-[#D4AF37]/45 px-5 py-4 text-white shadow-md space-y-1">
+            <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0B2E1F] via-[#14532D] to-[#0F3826] border border-[#D4AF37]/45 px-5 py-4 text-white shadow-[0_6px_22px_rgba(11,46,31,0.2)] space-y-1">
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 w-40 h-40 rounded-full bg-amber-400/15 blur-2xl"
@@ -1611,87 +2287,152 @@ export const AdultTasbihScreen: React.FC = () => {
               <p className="text-xs text-emerald-100/85 relative">{activeDhikr.meaning}</p>
             </div>
 
-            {/* Target Loop Selector */}
-            <div className="flex items-center justify-center gap-1.5 flex-wrap">
-              {[33, 99, 100, 1000].map((goal) => (
-                <button
-                  key={goal}
-                  type="button"
-                  onClick={() => setTargetGoal(goal)}
-                  className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-extrabold tabular-nums transition ${
-                    targetGoal === goal
-                      ? 'bg-[#14532D] text-white'
-                      : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  Target: {goal}
-                </button>
-              ))}
+            {/* Target Loop Selector (Counter mode) or Guided Step Indicator */}
+            {tab === 'Guided' ? (
+              <div className="flex items-center justify-center gap-2 text-xs font-bold text-[var(--text-secondary)] tabular-nums">
+                <span className={activeIndex === 0 ? 'text-[#14532D] dark:text-amber-300 font-extrabold' : ''}>
+                  1. SubhanAllah 33
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className={activeIndex === 1 ? 'text-[#14532D] dark:text-amber-300 font-extrabold' : ''}>
+                  2. Alhamdulillah 33
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className={activeIndex === 2 ? 'text-[#14532D] dark:text-amber-300 font-extrabold' : ''}>
+                  3. Allahu Akbar 34
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                {[33, 99, 100, 1000].map((goal) => (
+                  <button
+                    key={goal}
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setTargetGoal(goal);
+                    }}
+                    className={`min-h-[38px] px-3.5 py-1 rounded-full text-xs font-extrabold tabular-nums transition active:scale-95 ${
+                      targetGoal === goal
+                        ? 'bg-[#14532D] text-white shadow-xs'
+                        : 'bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] text-[#2B4536] dark:text-emerald-100/85'
+                    }`}
+                  >
+                    Target: {goal}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Expanded Thumb-Zone Tactile Surface wrapping TasbihTapRing */}
+            <div
+              onClick={handleTapCounter}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault();
+                  handleTapCounter();
+                }
+              }}
+              aria-label={`Tap anywhere to count ${activeDhikr.translit}`}
+              className="rounded-[28px] bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] py-4 px-4 shadow-2xs flex flex-col items-center justify-center gap-2 cursor-pointer select-none active:scale-[0.99] transition"
+            >
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                }}
+              >
+                <TasbihTapRing
+                  count={user.tasbihCount}
+                  target={tab === 'Guided' ? activeDhikr.target : targetGoal}
+                  onTap={handleTapCounter}
+                />
+              </div>
+              <p className="text-xs font-semibold text-[var(--text-muted)]">
+                Tap anywhere on this pad to count · Total today: <span className="tabular-nums font-extrabold text-[var(--text-primary)]">{user.tasbihTotal}</span>
+              </p>
             </div>
 
-            {/* Tactile Emerald & Gold Ring Counter with Ripple & Haptic */}
-            <div className="py-1 flex justify-center">
-              <TasbihTapRing
-                count={user.tasbihCount}
-                target={tab === 'Guided' ? activeDhikr.target : targetGoal}
-                onTap={handleTapCounter}
-              />
-            </div>
-
-            <div className="flex items-center justify-center gap-2">
+            {/* Undo (-1) + Reset Controls */}
+            <div className="flex items-center justify-center gap-2 flex-wrap">
               {confirmReset ? (
                 <>
                   <button
                     type="button"
                     onClick={() => {
+                      void triggerLightHaptic();
                       resetTasbih();
                       setConfirmReset(false);
                     }}
-                    className="min-h-[40px] px-5 py-2 rounded-full bg-rose-600 text-white font-extrabold text-xs shadow-xs"
+                    className="min-h-[44px] px-5 py-2 rounded-full bg-rose-600 text-white font-extrabold text-xs shadow-xs active:scale-95 transition"
                   >
                     Confirm Reset to 0
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmReset(false)}
-                    className="min-h-[40px] px-4 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-extrabold text-xs"
+                    className="min-h-[44px] px-4 py-2 rounded-full bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] text-[var(--text-secondary)] font-extrabold text-xs active:scale-95 transition"
                   >
                     Cancel
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="min-h-[42px] px-8 py-2 rounded-full bg-amber-200 dark:bg-amber-500/25 border border-amber-400/70 text-amber-950 dark:text-amber-200 font-extrabold text-xs shadow-xs inline-flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={user.tasbihCount <= 0}
+                    onClick={handleUndoTap}
+                    className="min-h-[44px] px-4 py-2 rounded-full bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-35 font-extrabold text-xs inline-flex items-center gap-1.5 active:scale-95 transition tabular-nums"
+                  >
+                    <span>Undo -1</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setConfirmReset(true);
+                    }}
+                    className="min-h-[44px] px-6 py-2 rounded-full bg-[#F3F8EE] dark:bg-amber-500/20 border border-[#B5D6A8] dark:border-amber-400/50 text-[#14532D] dark:text-[#FDE68A] font-extrabold text-xs shadow-xs inline-flex items-center gap-1.5 active:scale-95 transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Counter</span>
+                  </button>
+                </>
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
-              {dhikrList.map((d, idx) => (
-                <button
-                  key={d.translit}
-                  type="button"
-                  onClick={() => {
-                    setActiveDhikr(idx);
-                    setTargetGoal(d.target);
-                  }}
-                  className={`rounded-2xl p-3 border text-center transition ${
-                    user.activeDhikrIndex === idx
-                      ? 'bg-[var(--bg-surface)] border-amber-400 ring-2 ring-amber-400/40 shadow-xs'
-                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <p className="text-base font-extrabold text-[var(--text-primary)] tabular-nums">{d.target}</p>
-                  <p className="text-[11px] font-bold text-[var(--text-secondary)] truncate mt-0.5">
-                    {d.translit}
-                  </p>
-                </button>
-              ))}
+            {/* Curated Sunnah Dhikr Presets Grid */}
+            <div className="space-y-2 pt-1 text-left">
+              <p className="text-xs font-extrabold text-[var(--text-secondary)] px-1">
+                Sunnah Dhikr Presets
+              </p>
+              <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
+                {dhikrList.map((d, idx) => (
+                  <button
+                    key={d.translit}
+                    type="button"
+                    onClick={() => {
+                      void triggerSelectionHaptic();
+                      setActiveDhikr(idx);
+                      setTargetGoal(d.target);
+                      if (idx >= 3 && tab === 'Guided') setTab('Counter');
+                    }}
+                    className={`min-h-[72px] rounded-[20px] px-1.5 py-3 border text-center transition active:scale-[0.97] ${
+                      activeIndex === idx
+                        ? 'bg-gradient-to-b from-[#E1F3D4] to-[#D6ECC5] dark:from-[#123B26] dark:to-[#0C2919] border-[#96CB88] dark:border-emerald-500/60 shadow-xs'
+                        : 'bg-[var(--bg-surface)] border-[#E5E5D8] dark:border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <p className="text-lg font-extrabold text-[#112A1E] dark:text-white tabular-nums leading-none">
+                      {d.target}
+                    </p>
+                    <p className="text-[11px] min-[390px]:text-xs font-extrabold tracking-[-0.015em] text-[#284234] dark:text-emerald-100/90 mt-1.5 leading-tight truncate px-0.5">
+                      {d.translit}
+                    </p>
+                  </button>
+                ))}
+              </div>
             </div>
           </>
         )}
@@ -1702,6 +2443,8 @@ export const AdultTasbihScreen: React.FC = () => {
 
 export const AdultCalendarScreen: React.FC = () => {
   const { setAdultRoute, user, updateUser } = useIlmizo();
+  const { language } = useTranslation();
+  const calendarUi = getDeepUiCopy(language);
   const [selectedSection, setSelectedSection] = useState<string | null>('events');
 
   const hijriToday = computeHijriDate(new Date(), user.hijriAdjustmentDays || 0);
@@ -1758,16 +2501,16 @@ export const AdultCalendarScreen: React.FC = () => {
   ];
 
   return (
-    <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 14: Islamic Calendar */}
-      <div className="relative overflow-hidden bg-[#0F3826] text-white rounded-b-[28px] shadow-md">
-        <MobileStatusBar time="9:31" light />
-        <div className="flex items-center justify-between px-4 pt-1 pb-3 relative z-10">
-          <ScreenBackButton variant="dark" />
-          <h1 className="text-base font-extrabold">Islamic Calendar</h1>
+    <div className="pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip transition-colors">
+      {/* Flagship Worship Hub Islamic Calendar Header */}
+      <FlagshipScreenHeader
+        bannerOpacity="vibrant"
+        title={calendarUi.calendarTitle}
+        subtitle={calendarUi.calendarSubtitle}
+        rightSlot={
           <InfoDisclosure
             variant="dark"
-            label="Hijri Note"
+            label="Note"
             sheetTitle="Hijri Lunar Date Convention"
             sheetSubtitle="Umm al-Qura / Tabular Islamic Estimate"
           >
@@ -1778,39 +2521,53 @@ export const AdultCalendarScreen: React.FC = () => {
               Use the Moon-Sighting Offset controls (-2d to +2d) to match your local Islamic authority.
             </p>
           </InfoDisclosure>
-        </div>
+        }
+      >
+        <WorshipHubTabs activeRoute="calendar" onSelectRoute={setAdultRoute} variant="dark" />
+      </FlagshipScreenHeader>
 
-        {/* Scenic Mosque & Crescent Banner */}
-        <div className="relative h-40 w-full">
-          <img
-            src="/assets/illustrations/adult_calendar_mosque.webp"
-            alt="Hijri Mosque"
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-app)] via-transparent to-black/20" />
-        </div>
-      </div>
+      <div className="px-4 pt-4 text-center space-y-3.5 max-w-4xl mx-auto">
+        {/* Framed Scenic Hijri Hero Card + Moon Sighting Offset */}
+        <div className="rounded-[24px] bg-[var(--bg-surface)] p-3.5 border border-[#E5E5D8] dark:border-[var(--border-subtle)] shadow-[0_6px_22px_rgba(18,52,32,0.08)] dark:shadow-none space-y-3">
+          <div className="relative h-28 sm:h-32 w-full rounded-[18px] overflow-hidden border border-[#D8E5CF] dark:border-emerald-900/60">
+            <img
+              src="/assets/illustrations/adult_calendar_mosque.webp"
+              alt="Hijri Mosque"
+              loading="lazy"
+              decoding="async"
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#072215]/75 via-[#072215]/20 to-transparent flex items-end justify-center pb-2.5 px-3">
+              <h2 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-xs">
+                {hijriToday.formatted}
+              </h2>
+            </div>
+          </div>
 
-      <div className="px-4 pt-2 text-center space-y-3.5">
-        {/* Dynamic Today Hijri Card + Moon Sighting Offset */}
-        <div className="rounded-2xl bg-[var(--bg-surface)] p-4 border border-[var(--border-subtle)] shadow-2xs space-y-2">
-          <h2 className="text-lg font-extrabold text-[var(--text-primary)]">{hijriToday.formatted}</h2>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Gregorian: {new Date().toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+          <p className="text-xs font-semibold text-[#3B5446] dark:text-emerald-100/85">
+            Gregorian:{' '}
+            {new Date().toLocaleDateString('en-US', {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            })}
           </p>
-          <div className="flex items-center justify-center gap-1.5 pt-1 flex-wrap">
-            <span className="text-[11px] font-bold text-[var(--text-muted)]">Moon-Sighting Offset:</span>
+
+          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            <span className="text-xs font-bold text-[var(--text-secondary)]">Moon Offset:</span>
             {([-2, -1, 0, 1, 2] as const).map((adj) => (
               <button
                 key={adj}
                 type="button"
-                onClick={() => updateUser({ hijriAdjustmentDays: adj })}
-                className={`min-h-[30px] px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold tabular-nums transition ${
+                onClick={() => {
+                  void triggerSelectionHaptic();
+                  updateUser({ hijriAdjustmentDays: adj });
+                }}
+                className={`min-h-[36px] min-w-[40px] px-2.5 py-1 rounded-full text-xs font-extrabold tabular-nums transition active:scale-95 ${
                   (user.hijriAdjustmentDays || 0) === adj
-                    ? 'bg-[#14532D] text-white'
-                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)]'
+                    ? 'bg-[#14532D] text-white shadow-xs'
+                    : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[#E5E5D8] dark:border-[var(--border-subtle)]'
                 }`}
               >
                 {adj > 0 ? `+${adj}d` : `${adj}d`}
@@ -1820,30 +2577,36 @@ export const AdultCalendarScreen: React.FC = () => {
         </div>
 
         {/* Interactive Hijri Month Selector + Visual Sun–Sat Lunar Calendar Grid */}
-        <div className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-2xs p-4 space-y-3.5">
-          <div className="flex items-center justify-between">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] shadow-[0_4px_14px_rgba(18,52,32,0.06)] dark:shadow-none p-4 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
+                void triggerSelectionHaptic();
                 setMonthIdx((i) => (i > 0 ? i - 1 : hijriMonths.length - 1));
                 setSelectedHijriDay(1);
               }}
-              className="w-9 h-9 rounded-full bg-emerald-50 dark:bg-emerald-900/40 text-[#14532D] dark:text-emerald-200 flex items-center justify-center active:scale-95 transition"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[#EAF4E2] dark:bg-emerald-900/40 border border-[#D4E6C8] dark:border-emerald-700/40 text-[#14532D] dark:text-[#FDE68A] flex items-center justify-center active:scale-95 transition shrink-0"
               aria-label="Previous Hijri Month"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <div>
-              <h3 className="text-base font-extrabold text-[var(--text-primary)]">{activeMonth.name}</h3>
-              <p className="text-xs font-semibold text-[var(--text-secondary)] mt-0.5">{activeMonth.greg}</p>
+            <div className="min-w-0">
+              <h3 className="text-base font-extrabold text-[#112A1E] dark:text-white leading-snug">
+                {activeMonth.name}
+              </h3>
+              <p className="text-xs font-semibold text-[#3B5446] dark:text-emerald-100/80 mt-0.5">
+                {activeMonth.greg}
+              </p>
             </div>
             <button
               type="button"
               onClick={() => {
+                void triggerSelectionHaptic();
                 setMonthIdx((i) => (i + 1) % hijriMonths.length);
                 setSelectedHijriDay(1);
               }}
-              className="w-9 h-9 rounded-full bg-emerald-50 dark:bg-emerald-900/40 text-[#14532D] dark:text-emerald-200 flex items-center justify-center active:scale-95 transition"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[#EAF4E2] dark:bg-emerald-900/40 border border-[#D4E6C8] dark:border-emerald-700/40 text-[#14532D] dark:text-[#FDE68A] flex items-center justify-center active:scale-95 transition shrink-0"
               aria-label="Next Hijri Month"
             >
               <ChevronRight className="w-4 h-4" />
@@ -1888,7 +2651,7 @@ export const AdultCalendarScreen: React.FC = () => {
               <div className="space-y-2.5">
                 <div className="grid grid-cols-7 gap-1 text-[11px] font-bold text-[var(--text-muted)]">
                   {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                    <div key={d} className={`py-1 ${d === 'Fri' ? 'text-[#14532D] dark:text-amber-300' : ''}`}>
+                    <div key={d} className={`py-1 ${d === 'Fri' ? 'text-[#14532D] dark:text-[#FDE68A]' : ''}`}>
                       {d}
                     </div>
                   ))}
@@ -1906,12 +2669,15 @@ export const AdultCalendarScreen: React.FC = () => {
                       <button
                         key={dayNum}
                         type="button"
-                        onClick={() => setSelectedHijriDay(dayNum)}
+                        onClick={() => {
+                          void triggerLightHaptic();
+                          setSelectedHijriDay(dayNum);
+                        }}
                         className={`h-10 rounded-xl flex flex-col items-center justify-center relative text-xs font-extrabold tabular-nums transition ${
                           isTodayCell
                             ? 'bg-gradient-to-br from-[#14532D] to-[#16A34A] text-white ring-2 ring-amber-400 shadow-xs'
                             : isSelectedCell
-                            ? 'bg-amber-100 dark:bg-amber-500/20 text-emerald-950 dark:text-amber-200 border border-amber-400/70'
+                            ? 'bg-[#DDF0CE] dark:bg-emerald-900/60 text-[#112A1E] dark:text-[#FDE68A] border border-[#96CB88] dark:border-emerald-500/60'
                             : 'text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                         }`}
                       >
@@ -1928,17 +2694,17 @@ export const AdultCalendarScreen: React.FC = () => {
                   })}
                 </div>
 
-                <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-left flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
+                <div className="rounded-2xl bg-[#F3F8EE] dark:bg-[var(--bg-elevated)] border border-[#D4E6C8] dark:border-[var(--border-subtle)] px-3.5 py-2.5 text-left flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-extrabold text-[#112A1E] dark:text-white tabular-nums">
                       {selectedHijriDay} {activeMonth.name}
                     </p>
-                    <p className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                    <p className="text-[11.5px] text-[#3B5446] dark:text-emerald-100/80 leading-snug mt-0.5">
                       {activeDayNote || 'Lunar calendar estimate · Confirm with local crescent sighting'}
                     </p>
                   </div>
                   {activeDayNote && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[11px] font-extrabold shrink-0">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#14532D] text-[#FDE68A] text-[11px] font-extrabold shrink-0">
                       Notable
                     </span>
                   )}
@@ -1952,21 +2718,26 @@ export const AdultCalendarScreen: React.FC = () => {
           {rows.map((r) => (
             <div
               key={r.id}
-              className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-2xs overflow-hidden"
+              className="rounded-[22px] bg-[var(--bg-surface)] border border-[#E5E5D8] dark:border-[var(--border-subtle)] shadow-[0_4px_14px_rgba(18,52,32,0.05)] dark:shadow-none overflow-hidden"
             >
               <button
                 type="button"
-                onClick={() => setSelectedSection(selectedSection === r.id ? null : r.id)}
-                className="w-full p-3.5 flex items-center justify-between"
+                onClick={() => {
+                  void triggerSelectionHaptic();
+                  setSelectedSection(selectedSection === r.id ? null : r.id);
+                }}
+                className="w-full min-h-[58px] px-4 py-3.5 flex items-center justify-between gap-3 text-left"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-950/5 dark:bg-emerald-900/40 text-[#14532D] dark:text-emerald-300 flex items-center justify-center">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-full bg-[#EAF4E2] dark:bg-emerald-900/40 border border-[#D4E6C8] dark:border-emerald-700/40 text-[#14532D] dark:text-[#FDE68A] flex items-center justify-center shrink-0">
                     <Calendar className="w-4 h-4" />
                   </div>
-                  <span className="text-sm font-extrabold text-[var(--text-primary)]">{r.label}</span>
+                  <span className="text-sm font-extrabold text-[#112A1E] dark:text-white leading-snug">
+                    {r.label}
+                  </span>
                 </div>
                 <ChevronRight
-                  className={`w-4 h-4 text-[var(--text-muted)] transition-transform ${
+                  className={`w-4 h-4 text-[#14532D]/70 dark:text-emerald-200/70 shrink-0 transition-transform ${
                     selectedSection === r.id ? 'rotate-90' : ''
                   }`}
                 />
@@ -1975,7 +2746,7 @@ export const AdultCalendarScreen: React.FC = () => {
                 <div className="px-4 pb-3.5 text-xs text-[var(--text-secondary)] border-t border-[var(--divider)] pt-2.5 leading-relaxed space-y-2">
                   <p>{r.sub}</p>
                   {r.id === 'reminders' && (
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-1 min-[350px]:grid-cols-2 gap-2 pt-1">
                       {(
                         [
                           { key: 'ashura', label: '10th Muharram (Ashura)' },
@@ -1989,22 +2760,23 @@ export const AdultCalendarScreen: React.FC = () => {
                           <button
                             key={item.key}
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              void triggerSelectionHaptic();
                               updateUser({
                                 calendarReminders: {
                                   ...reminders,
                                   [item.key]: !enabled,
                                 },
-                              })
-                            }
-                            className={`p-2.5 rounded-xl border text-left text-[11px] font-bold flex items-center justify-between ${
+                              });
+                            }}
+                            className={`min-h-[44px] p-2.5 rounded-2xl border text-left text-xs font-bold flex items-center justify-between gap-2 transition active:scale-[0.98] ${
                               enabled
-                                ? 'bg-emerald-50 dark:bg-emerald-900/40 border-emerald-300 dark:border-emerald-700/50 text-[#14532D] dark:text-emerald-200'
+                                ? 'bg-[#EAF4E2] dark:bg-emerald-900/40 border-[#96CB88] dark:border-emerald-700/50 text-[#14532D] dark:text-[#FDE68A]'
                                 : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-muted)]'
                             }`}
                           >
-                            <span>{item.label}</span>
-                            <span>{enabled ? 'ON' : 'OFF'}</span>
+                            <span className="leading-snug">{item.label}</span>
+                            <span className="shrink-0 font-extrabold">{enabled ? 'ON' : 'OFF'}</span>
                           </button>
                         );
                       })}
@@ -2069,15 +2841,10 @@ export const AdultTasksAndExpensesScreen: React.FC = () => {
 
   return (
     <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] dark:from-[#0A261A] dark:to-[#0F3525] text-white rounded-b-[28px] pt-safe pb-4 shadow-md border-b border-amber-400/15">
-        <div className="flex items-center justify-between px-4 pt-3 pb-3">
-          <ScreenBackButton variant="dark" />
-          <div className="text-center">
-            <h1 className="text-lg font-extrabold tracking-tight">Tasks & Sadaqah</h1>
-            <p className="text-xs text-emerald-100/80">
-              {completedTasksCount} of {tasks.length} tasks done · ₹{totalCharity.toLocaleString()} charity
-            </p>
-          </div>
+      <FlagshipScreenHeader
+        title="Tasks & Sadaqah"
+        subtitle={`${completedTasksCount} of ${tasks.length} tasks done · ₹${totalCharity.toLocaleString()} charity`}
+        rightSlot={
           <button
             type="button"
             onClick={() => {
@@ -2089,13 +2856,13 @@ export const AdultTasksAndExpensesScreen: React.FC = () => {
               }
             }}
             aria-label={tab === 'expenses' ? 'Log Sadaqah or Expense' : 'Add New Task'}
-            className="min-w-[44px] min-h-[44px] rounded-full bg-amber-400 text-emerald-950 flex items-center justify-center shadow-xs active:scale-95 transition"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-b from-[#FCE18A] to-[#EAB308] text-[#0F291E] flex items-center justify-center shadow-xs active:scale-95 transition"
           >
             <Plus className="w-5 h-5" />
           </button>
-        </div>
-
-        <div className="mx-4 grid grid-cols-3 gap-1.5 bg-black/25 p-1 rounded-2xl">
+        }
+      >
+        <div className="grid grid-cols-3 gap-1 bg-black/25 p-1 rounded-full border border-[#DFB958]/25">
           {[
             { id: 'tasks' as const, label: `Tasks (${openTasksCount})` },
             { id: 'expenses' as const, label: 'Sadaqah & Log' },
@@ -2105,17 +2872,17 @@ export const AdultTasksAndExpensesScreen: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[38px] py-1.5 rounded-xl text-xs font-extrabold transition ${
+              className={`min-h-[38px] py-1.5 rounded-full text-xs transition ${
                 tab === item.id
-                  ? 'bg-amber-400 text-emerald-950 shadow-xs'
-                  : 'text-emerald-100 hover:bg-white/10'
+                  ? 'bg-gradient-to-b from-[#FDE073] via-[#F5B935] to-[#E5A31E] text-[#112A1E] font-bold shadow-xs'
+                  : 'text-emerald-100/85 hover:text-white font-semibold'
               }`}
             >
               {item.label}
             </button>
           ))}
         </div>
-      </div>
+      </FlagshipScreenHeader>
 
       <div className="px-4 pt-4 space-y-4 max-w-2xl mx-auto">
         {tab === 'tasks' && (
@@ -2582,123 +3349,165 @@ export const AdultMoreSettingsScreen: React.FC = () => {
     isPersistentPrayerCountdownEnabled()
   );
   const [seniorModeOn, setSeniorModeOn] = useSeniorMinimalMode();
+  const [scriptStyle, setScriptStyle] = useQuranScriptStyle();
   const [batteryGuardOpen, setBatteryGuardOpen] = useState(false);
+  const [langFeedback, setLangFeedback] = useState<string | null>(null);
   const widgetCapability = getPrayerWidgetPlatformCapability();
 
-  const currentLangLabel =
-    supportedLanguages.find((l) => l.code === language)?.label || language.toUpperCase();
+  useEffect(() => {
+    if (!langFeedback) return;
+    const timer = window.setTimeout(() => setLangFeedback(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [langFeedback]);
+
+  const shell = getAppShellLocaleLabels(language);
+  const ui = getDeepUiCopy(language);
+  const currentLangOption = supportedLanguages.find((l) => l.code === language);
+  const currentLangLabel = currentLangOption
+    ? currentLangOption.nativeLabel === currentLangOption.label
+      ? currentLangOption.label
+      : `${currentLangOption.nativeLabel} · ${currentLangOption.label}`
+    : language.toUpperCase();
+  const scriptLabel = scriptStyle === 'indopak' ? 'IndoPak (15-Line)' : 'Madani Uthmani';
 
   const sheetMetaMap: Record<string, { label: string; sub: string }> = {
-    quran_settings: { label: 'Quran Reading Preferences', sub: `Arabic size ${user.arabicFontScale}x` },
-    language: { label: 'Language & Translation', sub: currentLangLabel },
-    audio: { label: 'Audio & Reciter', sub: isAudioMuted ? 'Muted' : user.reciterName || 'Alafasy' },
-    offline: { label: 'Downloads & Local Backup', sub: 'Saved privately on this device' },
-    notifications: { label: 'Reminders & Prayer Bar', sub: persistentCountdownOn ? 'Active' : 'Opt-in' },
-    appearance: { label: 'Appearance & Haptics', sub: `${themeMode} theme` },
-    help: { label: 'About Ilmizo & Privacy', sub: 'Verified sources · Zero ads' },
+    quran_settings: { label: shell.scriptFontTitle, sub: `${scriptLabel} · ${user.arabicFontScale}x` },
+    language: { label: shell.languageSheetTitle, sub: currentLangLabel },
+    audio: { label: ui.reciterSoundTitle, sub: isAudioMuted ? ui.badgeMuted : user.reciterName || 'Alafasy' },
+    offline: { label: ui.offlineBackupTitle, sub: ui.offlineBackupSub },
+    notifications: { label: ui.prayerRemindersTitle, sub: persistentCountdownOn ? ui.badgeOn : ui.badgeOptIn },
+    appearance: { label: shell.appearanceGroup, sub: `${themeMode}` },
+    help: { label: ui.privacyAboutTitle, sub: ui.privacyAboutSub },
   };
   const activeRowMeta = activeSheetRow ? sheetMetaMap[activeSheetRow] : null;
 
   return (
-    <div className="pb-28 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 16: Grouped Settings & Tools Hub */}
-      <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] dark:from-[#0A261A] dark:to-[#0F3525] text-white rounded-b-[28px] pt-safe pb-4 shadow-md border-b border-amber-400/15">
-        <div className="flex items-center justify-between px-4 pt-3 pb-1">
-          <ScreenBackButton variant="dark" />
-          <h1 className="text-lg font-extrabold tracking-tight">Settings & More</h1>
+    <div className="pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
+      {/* Flagship Emerald Mosque-Arch More & Settings Header */}
+      <FlagshipScreenHeader
+        title={shell.settingsTitle}
+        subtitle={shell.settingsSubtitle}
+        rightSlot={
           <button
             type="button"
-            onClick={() => setAdultRoute('profile')}
-            className="min-w-[44px] min-h-[44px] px-3 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-amber-300 flex items-center justify-center transition"
+            onClick={() => {
+              void triggerLightHaptic();
+              setAdultRoute('profile');
+            }}
+            aria-label="Open Profile"
+            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[#082B1B]/75 border border-[#DFB958]/70 hover:bg-white/10 text-[#FDE68A] flex items-center justify-center active:scale-95 transition"
           >
-            Profile
+            <User className="w-4 h-4" />
           </button>
-        </div>
-      </div>
+        }
+      />
 
       <div className="px-4 pt-4 space-y-5 max-w-2xl mx-auto">
-        {/* Family & Mode Switcher */}
-        <div className="grid grid-cols-2 gap-2.5">
+        {langFeedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-2xl bg-[#14532D] text-white border border-[#DFB958]/60 px-4 py-3 text-xs font-bold flex items-center gap-2.5 shadow-sm"
+          >
+            <CheckCircle2 className="w-4 h-4 text-[#FDE68A] shrink-0" />
+            <span className="truncate">{langFeedback}</span>
+          </div>
+        )}
+        {/* Flagship Compact Member Sanctuary Card */}
+        <div className="rounded-[24px] bg-gradient-to-r from-[#09321F] via-[#0F462A] to-[#082A1A] text-white border border-[#DFB958]/45 px-4 py-3.5 shadow-[0_8px_22px_rgba(7,32,20,0.2)] flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setMode('kids')}
-            className="min-h-[52px] rounded-2xl bg-[#22C55E] text-emerald-950 px-4 py-3 font-extrabold text-xs flex items-center justify-center gap-2 shadow-2xs active:scale-[0.98] transition"
+            onClick={() => {
+              void triggerLightHaptic();
+              setAdultRoute('profile');
+            }}
+            className="flex items-center gap-3 min-w-0 flex-1 text-left group"
           >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>Open Kids World</span>
+            <div className="w-12 h-12 rounded-full bg-gradient-to-b from-[#FDE073] to-[#E5A31E] text-[#112A1E] font-extrabold text-lg flex items-center justify-center shrink-0 ring-2 ring-[#FEF3C7]/60">
+              {(user.name || 'A').trim().charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="text-base font-extrabold text-white leading-tight truncate group-hover:text-[#FDE68A] transition">
+                {user.name}
+              </p>
+              <p className="text-xs text-emerald-100/85 mt-0.5 truncate tabular-nums">
+                {user.city} · {user.streakDays}{ui.dayStreakSuffix}
+              </p>
+            </div>
           </button>
           <button
             type="button"
-            onClick={() => setMode('parent')}
-            className="min-h-[52px] rounded-2xl bg-amber-400 text-emerald-950 px-4 py-3 font-extrabold text-xs flex items-center justify-center gap-2 shadow-2xs active:scale-[0.98] transition"
+            onClick={() => {
+              void triggerLightHaptic();
+              setMode('kids');
+            }}
+            className="min-h-[40px] px-3.5 rounded-full bg-gradient-to-b from-[#FDE073] via-[#F5B935] to-[#E5A31E] text-[#112A1E] text-xs font-extrabold shrink-0 active:scale-95 transition shadow-xs whitespace-nowrap"
           >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Open Parent Hub</span>
+            {ui.kidsWorldPill}
           </button>
         </div>
-
-        {/* Group 1: Account & Profile */}
-        <SettingsGroup title="Account & Daily Tools">
+        {/* Group 1: Account */}
+        <SettingsGroup title={shell.accountGroup}>
           <SettingsRow
             icon={<User className="w-4 h-4" />}
-            title={user.name}
-            subtitle={`${user.city}, ${user.country} · ${user.streakDays}-day streak`}
-            value="Profile"
+            title={shell.editProfileTitle}
+            subtitle={shell.editProfileSub}
             onClick={() => setAdultRoute('profile')}
           />
           <SettingsRow
-            icon={<Wallet className="w-4 h-4" />}
-            title="Tasks & Sadaqah"
-            subtitle="Daily prayer-anchored deeds, charity log & Zakat"
-            onClick={() => setAdultRoute('tasks_expenses')}
-          />
-          <SettingsRow
-            icon={<Bookmark className="w-4 h-4" />}
-            title="My Quran Journal"
-            subtitle="Saved verses, bookmarks & reflections"
-            onClick={() => setAdultRoute('quran_journal')}
+            icon={<Award className="w-4 h-4" />}
+            title={shell.myProgressTitle}
+            subtitle={shell.myProgressSub}
+            onClick={() => setAdultRoute('progress')}
           />
           <SettingsRow
             icon={<Sparkles className="w-4 h-4" />}
-            title="Personalize 7-Day Plan"
-            subtitle="Update daily goals and reading focus"
+            title={shell.personalizePlanTitle}
+            subtitle={shell.personalizePlanSub}
             onClick={() => window.dispatchEvent(new Event('ilmizo:open-onboarding'))}
           />
         </SettingsGroup>
 
-        {/* Group 2: App Appearance */}
-        <SettingsGroup title="App Appearance">
+        {/* Group 2: Appearance */}
+        <SettingsGroup title={shell.appearanceGroup}>
           <div className="p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-sm font-bold text-[var(--text-primary)]">Theme</p>
+                <p className="text-sm font-bold text-[var(--text-primary)]">{shell.themeLabel}</p>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Applies across Adult, Kids & Parent Hub
+                  {ui.themeSub}
                 </p>
               </div>
-              <SyncStatusBadge compact />
+              <SyncStatusBadge compact tone="surface" />
             </div>
             <ThemeModeSegmentedControl value={themeMode} onChange={setThemeMode} />
           </div>
           <SettingsRow
             icon={<Globe className="w-4 h-4" />}
-            title="Language"
-            subtitle="Menus, stories & translations"
+            title={shell.languageTitle}
+            subtitle={shell.languageSub}
             value={currentLangLabel}
             onClick={() => setActiveSheetRow('language')}
           />
           <SettingsRow
+            icon={<BookOpen className="w-4 h-4" />}
+            title={shell.scriptFontTitle}
+            subtitle={`${scriptLabel} · ${user.showTranslation ? ui.scriptTranslationVisible : ui.scriptTranslationHidden}`}
+            value={`${user.arabicFontScale}x`}
+            onClick={() => setActiveSheetRow('quran_settings')}
+          />
+          <SettingsRow
             icon={<Sparkles className="w-4 h-4" />}
-            title="Haptics & Motion"
-            subtitle="Tactile feedback on Tasbih & checkoffs"
-            value={hapticsOn ? 'On' : 'Off'}
+            title={shell.hapticsTitle}
+            subtitle={ui.hapticsSub}
+            value={hapticsOn ? ui.badgeOn : ui.badgeOff}
             onClick={() => setActiveSheetRow('appearance')}
           />
           <SettingsRow
             icon={<User className="w-4 h-4" />}
-            title="Senior / Minimal Mode"
-            subtitle="Calm 4-tile large-text Home (Quran, Salah, Duas, Tasbih)"
-            value={seniorModeOn ? 'On' : 'Off'}
+            title={shell.seniorModeTitle}
+            subtitle={ui.seniorModeSub}
+            value={seniorModeOn ? ui.badgeOn : ui.badgeOff}
             onClick={() => {
               void triggerLightHaptic();
               setSeniorModeOn(!seniorModeOn);
@@ -2706,140 +3515,75 @@ export const AdultMoreSettingsScreen: React.FC = () => {
           />
         </SettingsGroup>
 
-        {/* Group 3: Learning & Worship */}
-        <SettingsGroup title="Worship & Learning">
+        {/* Group 3: Family */}
+        <SettingsGroup title={shell.familyGroup}>
           <SettingsRow
-            icon={<BookOpen className="w-4 h-4" />}
-            title="Quran Reader Settings"
-            subtitle="Arabic script scale & translation visibility"
-            value={`${user.arabicFontScale}x`}
-            onClick={() => setActiveSheetRow('quran_settings')}
+            icon={<Lock className="w-4 h-4" />}
+            title={ui.parentHubLabel}
+            subtitle={ui.parentHubRowSub}
+            value={ui.badgeOpen}
+            onClick={() => {
+              void triggerLightHaptic();
+              setMode('parent');
+            }}
           />
           <SettingsRow
+            icon={<Sparkles className="w-4 h-4" />}
+            title={ui.kidsWorldPill}
+            subtitle={ui.kidsWorldRowSub}
+            value={ui.badgeSwitch}
+            onClick={() => {
+              void triggerLightHaptic();
+              setMode('kids');
+            }}
+          />
+        </SettingsGroup>
+
+        {/* Group 4: Offline & Storage */}
+        <SettingsGroup title={shell.offlineGroup}>
+          <SettingsRow
+            icon={<Volume2 className="w-4 h-4" />}
+            title={ui.reciterSoundTitle}
+            subtitle={user.reciterName || 'Mishary Rashid Alafasy'}
+            value={isAudioMuted ? ui.badgeMuted : ui.badgeOn}
+            onClick={() => setActiveSheetRow('audio')}
+          />
+          <SettingsRow
+            icon={<Download className="w-4 h-4" />}
+            title={ui.offlineBackupTitle}
+            subtitle={ui.offlineBackupSub}
+            value={ui.badgeOnDevice}
+            onClick={() => setActiveSheetRow('offline')}
+          />
+        </SettingsGroup>
+
+        {/* Group 5: Notifications */}
+        <SettingsGroup title={shell.notificationsGroup}>
+          <SettingsRow
             icon={<Bell className="w-4 h-4" />}
-            title="Prayer Reminders & Bar"
-            subtitle="Daily Salah alerts & Android status bar"
-            value={persistentCountdownOn ? 'On' : 'Opt-in'}
+            title={ui.prayerRemindersTitle}
+            subtitle={ui.prayerRemindersSub}
+            value={persistentCountdownOn ? ui.badgeOn : ui.badgeOptIn}
             onClick={() => setActiveSheetRow('notifications')}
           />
           <SettingsRow
             icon={<ShieldCheck className="w-4 h-4" />}
-            title="Adhan Battery-Guard Wizard"
-            subtitle="Fix Xiaomi, Samsung, Vivo & Oppo killing Fajr alarms"
-            value="Setup"
+            title={ui.batteryGuardTitle}
+            subtitle={ui.batteryGuardSub}
+            value={ui.badgeSetup}
             onClick={() => {
               void triggerLightHaptic();
               setBatteryGuardOpen(true);
             }}
           />
-          <SettingsRow
-            icon={<Compass className="w-4 h-4" />}
-            title="Qibla, Tasbih & Calendar"
-            subtitle="Jump to worship tools"
-            onClick={() => setAdultRoute('qibla')}
-          />
         </SettingsGroup>
 
-        {/* Group 3B: Special Learning & Lifestyle Companions */}
-        <SettingsGroup title="Special Learning Modules">
-          {(
-            [
-              {
-                id: 'prophets_tree',
-                title: 'Prophets Family Tree',
-                subtitle: 'Interactive lineage of all 25 Quranic Prophets',
-              },
-              {
-                id: 'new_muslim',
-                title: 'New Muslim Pathway',
-                subtitle: '7-stage beginner guide to faith, Wudu & Salah',
-              },
-              {
-                id: 'friday_hub',
-                title: 'Friday (Jummah) Hub',
-                subtitle: 'Sunnah checklist, Surah Al-Kahf & Salawat counter',
-              },
-              {
-                id: 'car_drive',
-                title: 'Car Drive Mode',
-                subtitle: 'Hands-free high-contrast Quran listening view',
-              },
-              {
-                id: 'reminder_cards',
-                title: 'Islamic Reminder Cards',
-                subtitle: 'Save & share verified Quran and Hadith cards offline',
-              },
-            ] as const
-          ).map((mod) => (
-            <SettingsRow
-              key={mod.id}
-              icon={<Sparkles className="w-4 h-4" />}
-              title={mod.title}
-              subtitle={mod.subtitle}
-              value="Open"
-              onClick={() => {
-                void triggerLightHaptic();
-                window.dispatchEvent(
-                  new CustomEvent('ilmizo:open-special-module', { detail: mod.id })
-                );
-              }}
-            />
-          ))}
-        </SettingsGroup>
-
-        {/* Group 4: Audio & Downloads */}
-        <SettingsGroup title="Audio & Storage">
-          <SettingsRow
-            icon={<Volume2 className="w-4 h-4" />}
-            title="Reciter & Sound"
-            subtitle={user.reciterName || 'Mishary Rashid Alafasy'}
-            value={isAudioMuted ? 'Muted' : 'On'}
-            onClick={() => setActiveSheetRow('audio')}
-          />
-          <SettingsRow
-            icon={<Download className="w-4 h-4" />}
-            title="Offline Downloads & Backup"
-            subtitle="Manage Surahs, audio & encrypted backup files"
-            value="On Device"
-            onClick={() => setActiveSheetRow('offline')}
-          />
-        </SettingsGroup>
-
-        {/* Group 5: Explore All Modules */}
-        <SettingsGroup title="Quick Access">
-          <div className="p-3.5 grid grid-cols-3 gap-2">
-            {[
-              { id: 'hifz', label: 'Hifz Studio' },
-              { id: 'duas', label: 'Duas' },
-              { id: 'names99', label: '99 Names' },
-              { id: 'seerah', label: 'Seerah' },
-              { id: 'quizzes', label: 'Quizzes' },
-              { id: 'progress', label: 'Progress' },
-              { id: 'tasbih', label: 'Tasbih' },
-              { id: 'calendar', label: 'Calendar' },
-              { id: 'lessons', label: 'Lessons' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  void triggerLightHaptic();
-                  setAdultRoute(item.id as any);
-                }}
-                className="min-h-[44px] rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2.5 py-2 text-xs font-bold text-[#14532D] dark:text-emerald-200 hover:border-emerald-600/40 transition text-center truncate active:scale-95"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </SettingsGroup>
-
-        {/* Group 6: About Ilmizo */}
-        <SettingsGroup title="About Ilmizo">
+        {/* Group 6: Privacy & About */}
+        <SettingsGroup title={shell.privacyGroup}>
           <SettingsRow
             icon={<HelpCircle className="w-4 h-4" />}
-            title="Verified Sources & Privacy"
-            subtitle="Zero ads · Zero cloud tracking · Offline-first"
+            title={ui.privacyAboutTitle}
+            subtitle={ui.privacyAboutSub}
             onClick={() => setActiveSheetRow('help')}
           />
         </SettingsGroup>
@@ -2854,27 +3598,78 @@ export const AdultMoreSettingsScreen: React.FC = () => {
       >
         {activeSheetRow === 'language' && (
           <div className="grid grid-cols-2 gap-2.5">
-            {supportedLanguages.map((lang) => (
-              <button
-                key={lang.code}
-                type="button"
-                onClick={() => setLanguage(lang.code)}
-                className={`min-h-[54px] p-3 rounded-2xl border text-left text-xs transition active:scale-[0.98] ${
-                  language === lang.code
-                    ? 'bg-[#14532D] text-white border-[#14532D] font-bold'
-                    : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
-                }`}
-              >
-                <p className="font-bold text-sm">{lang.nativeLabel}</p>
-                <p className="text-xs opacity-80">{lang.label}</p>
-              </button>
-            ))}
+            {supportedLanguages.map((lang) => {
+              const isSelected = language === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  onClick={() => {
+                    void triggerSelectionHaptic();
+                    setLanguage(lang.code);
+                    setActiveSheetRow(null);
+                    const nextShell = getAppShellLocaleLabels(lang.code);
+                    setLangFeedback(`${nextShell.languageChangedToast} ${lang.nativeLabel} (${lang.label})`);
+                  }}
+                  className={`min-h-[56px] p-3 rounded-2xl border text-left text-xs transition active:scale-[0.98] flex items-center justify-between gap-2 ${
+                    isSelected
+                      ? 'bg-[#14532D] text-white border-[#D4AF37] font-bold shadow-sm'
+                      : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[#14532D]/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{lang.nativeLabel}</p>
+                    <p className={`text-xs truncate ${isSelected ? 'text-emerald-100' : 'opacity-75'}`}>
+                      {lang.label}
+                    </p>
+                  </div>
+                  {isSelected && <Check className="w-4 h-4 text-[#FDE68A] shrink-0" />}
+                </button>
+              );
+            })}
           </div>
         )}
 
         {activeSheetRow === 'quran_settings' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="space-y-2">
+              <span className="text-sm font-bold text-[var(--text-primary)] block">
+                Qur&apos;an Arabic Script
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'uthmani', label: 'Madani Uthmani', sub: 'King Fahd standard' },
+                    { id: 'indopak', label: 'IndoPak 15-Line', sub: 'South Asian Naskh' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      void triggerLightHaptic();
+                      setScriptStyle(opt.id);
+                    }}
+                    className={`min-h-[54px] p-3 rounded-2xl border text-left transition ${
+                      scriptStyle === opt.id
+                        ? 'bg-[#14532D] text-white border-[#D4AF37]'
+                        : 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold">{opt.label}</p>
+                    <p
+                      className={`text-[11px] mt-0.5 ${
+                        scriptStyle === opt.id ? 'text-emerald-100' : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {opt.sub}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-[var(--divider)]">
               <span className="text-sm font-bold text-[var(--text-primary)]">Arabic Font Scale</span>
               <div className="flex gap-1.5">
                 {[1, 2, 3, 4].map((scale) => (
@@ -3088,6 +3883,8 @@ export const AdultProfileScreen: React.FC = () => {
     completedLessonIds,
     hifzPlans,
   } = useIlmizo();
+  const { language } = useTranslation();
+  const profileUi = getDeepUiCopy(language);
   const [activeSheet, setActiveSheet] = useState<string | null>(null);
   const [noteTitle, setNoteTitle] = useState('');
   const [noteBody, setNoteBody] = useState('');
@@ -3106,18 +3903,16 @@ export const AdultProfileScreen: React.FC = () => {
   const activeRowMeta = profileRows.find((r) => r.id === activeSheet);
 
   return (
-    <div className="pb-24 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full transition-colors">
-      {/* Screen 16: My Profile */}
-      <div className="bg-gradient-to-b from-[#0F3826] to-[#14532D] dark:from-[#0A261A] dark:to-[#0F3525] text-white rounded-b-[28px] pb-4 shadow-md border-b border-amber-400/15">
-        <MobileStatusBar time="9:31" light />
-        <div className="flex items-center justify-between px-4 pt-1">
-          <ScreenBackButton variant="dark" />
-          <h1 className="text-lg font-extrabold">My Profile</h1>
-          <SyncStatusBadge compact />
-        </div>
-      </div>
+    <div className="pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-12 bg-[var(--bg-app)] text-[var(--text-primary)] min-h-full overflow-x-clip transition-colors">
+      {/* Screen 16: Flagship My Profile Header */}
+      <FlagshipScreenHeader
+        bannerOpacity="vibrant"
+        title={profileUi.myProfileTitle}
+        subtitle={`${user.city}, ${user.country} · ${user.streakDays}${profileUi.dayStreakSuffix}`}
+        rightSlot={<SyncStatusBadge compact />}
+      />
 
-      <div className="px-4 pt-5 space-y-4">
+      <div className="px-4 pt-5 space-y-4 max-w-2xl mx-auto">
         {/* Centered Circular 3D Avatar */}
         <div className="flex flex-col items-center text-center">
           <CharacterAvatar character="Aqib" size="xl" />

@@ -5,7 +5,7 @@
   :root {
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-display: 'Outfit', 'Plus Jakarta Sans', sans-serif;
-    --font-arabic: 'Amiri', 'Traditional Arabic', serif;
+    --font-arabic: 'Noto Naskh Arabic', 'Amiri', 'Traditional Arabic', serif;
 
     /* Brand Identity Tokens (Deep Emerald · Warm Ivory · Restrained Gold) */
     --ilmizo-emerald-deep: #0F3826;
@@ -16,19 +16,21 @@
     --ilmizo-gold: #D97706;
     --ilmizo-gold-warm: #F59E0B;
 
-    /* Semantic Surface, Text & Border Tokens — Light Mode */
+    /* Semantic Surface, Text & Border Tokens — Light Mode (Warm Ivory Parchment + Restrained Gold) */
     --bg-app: #FDFBF7;
-    --bg-surface: #FFFFFF;
+    --bg-canvas: #FDFBF7;
+    --bg-surface: #FFFDF9;
+    --bg-surface-2: #F7F2E7;
     --bg-elevated: #F7F3EA;
-    --bg-subtle: #F2EFE7;
-    --bg-input: #FFFFFF;
-    --bg-sheet: #FFFFFF;
+    --bg-subtle: #F2ECE0;
+    --bg-input: #FFFDF9;
+    --bg-sheet: #FFFDF9;
     --text-primary: #0F291E;
-    --text-secondary: #475569;
-    --text-muted: #64748B;
-    --border-subtle: rgba(6, 78, 59, 0.11);
-    --border-strong: rgba(6, 78, 59, 0.22);
-    --divider: rgba(15, 41, 30, 0.08);
+    --text-secondary: #485B51;
+    --text-muted: #64766C;
+    --border-subtle: rgba(186, 156, 94, 0.30);
+    --border-strong: rgba(180, 140, 62, 0.48);
+    --divider: rgba(168, 138, 80, 0.18);
     --focus-ring: rgba(20, 83, 45, 0.45);
     --accent-primary: #14532D;
     --accent-gold: #D97706;
@@ -50,12 +52,20 @@
     --radius-button: 16px;
     --radius-card: 24px;
     --radius-sheet: 28px;
+
+    /* Native Mobile Device Safe-Area Insets (iOS Notch / Dynamic Island / Android Cutout) */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
   }
 
   .dark {
     /* Semantic Surface, Text & Border Tokens — Deep Emerald Night Mode */
     --bg-app: #071610;
-    --bg-surface: #0C2118;
+    --bg-canvas: #071610;
+    --bg-surface: #0D231A;
+    --bg-surface-2: #122E22;
     --bg-elevated: #122E22;
     --bg-subtle: #0A1B14;
     --bg-input: #0F281E;
@@ -63,9 +73,9 @@
     --text-primary: #F1F6F3;
     --text-secondary: #B7CBC0;
     --text-muted: #8AA597;
-    --border-subtle: rgba(167, 243, 208, 0.14);
-    --border-strong: rgba(252, 211, 77, 0.24);
-    --divider: rgba(167, 243, 208, 0.1);
+    --border-subtle: rgba(223, 185, 88, 0.18);
+    --border-strong: rgba(252, 211, 77, 0.32);
+    --divider: rgba(223, 185, 88, 0.12);
     --focus-ring: rgba(251, 191, 36, 0.55);
     --accent-primary: #22C55E;
     --accent-gold: #FBBF24;
@@ -135,6 +145,7 @@
   font-family: var(--font-arabic);
   line-height: 2.15;
   direction: rtl;
+  font-feature-settings: 'mark' 1, 'mkmk' 1, 'liga' 1, 'calt' 1, 'kern' 1;
 }
 
 .font-arabic-uthmani {
@@ -159,11 +170,24 @@
 }
 
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
 
 .pt-safe {
-  padding-top: max(0.375rem, env(safe-area-inset-top));
+  padding-top: max(0.375rem, env(safe-area-inset-top, 0px));
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-area-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .no-scrollbar::-webkit-scrollbar {

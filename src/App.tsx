@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { IlmizoProvider, useIlmizo, useTranslation } from './context/IlmizoContext';
+import { LANGUAGE_STORAGE_KEY, isValidLanguageCode } from './data/i18n';
 import { OfflineIndicator, PWAInstallPromptBanner } from './components/pwa/PWAComponents';
 import { AdultRoute, AppMode, KidsRoute } from './types/ilmizo';
 import { FirstRunOnboardingModal } from './components/shared/FirstRunOnboardingModal';
@@ -30,6 +31,7 @@ import {
 import { SelectSheetField } from './components/sheets/SelectSheet';
 import { FloatingAudioMiniPlayer } from './components/audio/FloatingAudioMiniPlayer';
 import { KIDS_STORIES } from './data/islamicContent';
+import { getDeepUiCopy } from './services/deepUiLocalization';
 
 const AdultModeView = lazy(() =>
   import('./components/adult/AdultModeView').then((m) => ({ default: m.AdultModeView }))
@@ -54,6 +56,7 @@ const ADULT_SIDEBAR_NAV: SidebarNavItem<AdultRoute>[] = [
   { route: 'salah', label: 'Salah & Guides', group: 'Worship' },
   { route: 'hifz', label: 'Hifz Studio', group: 'Learn' },
   { route: 'lessons', label: 'Islamic Lessons', group: 'Learn' },
+  { route: 'books', label: 'Islamic Books', group: 'Learn' },
   { route: 'duas', label: 'Duas & Adhkar', group: 'Learn' },
   { route: 'names99', label: '99 Names of Allah', group: 'Learn' },
   { route: 'seerah', label: 'Seerah Library', group: 'Learn' },
@@ -73,6 +76,7 @@ const KIDS_SIDEBAR_NAV: SidebarNavItem<KidsRoute>[] = [
   { route: 'quran_learning', label: 'Noorani Qaida & Quran', group: 'Learn' },
   { route: 'recitation_practice', label: 'Recitation Practice', group: 'Learn' },
   { route: 'duas_learning', label: 'Kids Duas', group: 'Learn' },
+  { route: 'names99_kids', label: '99 Names of Allah (3D)', group: 'Learn' },
   { route: 'salah_learning', label: 'Salah Steps', group: 'Learn' },
   { route: 'stories', label: `Stories (${KIDS_STORIES.length})`, group: 'Stories & Play' },
   { route: 'adventure_map', label: 'Adventure Map', group: 'Stories & Play' },
@@ -91,6 +95,7 @@ const ADULT_ROUTE_ORDER: AdultRoute[] = [
   'quran_journal',
   'salah',
   'lessons',
+  'books',
   'hifz',
   'duas',
   'names99',
@@ -111,6 +116,7 @@ const KIDS_ROUTE_ORDER: KidsRoute[] = [
   'quran_learning',
   'recitation_practice',
   'duas_learning',
+  'names99_kids',
   'salah_learning',
   'stories',
   'adventure_map',
@@ -166,8 +172,34 @@ const IlmizoShell: React.FC = () => {
     updateChildProfile,
   } = useIlmizo();
 
-  const { language, setLanguage, supportedLanguages, languageMeta } = useTranslation();
+  const { language, setLanguage, supportedLanguages, languageMeta, t } = useTranslation();
+  const ui = getDeepUiCopy(language);
   const prefersReducedMotion = useReducedMotion();
+
+  // Explicitly sync persisted `ilmizo_language_v1` from localStorage on initial app load
+  // and keep tabs synchronized if storage changes externally.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return;
+    const syncLanguageFromStorage = () => {
+      try {
+        const storedLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+        if (isValidLanguageCode(storedLang)) {
+          setLanguage(storedLang);
+        }
+      } catch {
+        // Ignore storage access errors in restricted environments
+      }
+    };
+    syncLanguageFromStorage();
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === LANGUAGE_STORAGE_KEY && isValidLanguageCode(event.newValue)) {
+        setLanguage(event.newValue);
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [setLanguage]);
 
   const [onboardingProfile, setOnboardingProfile] = useState<LocalOnboardingProfile>(() =>
     loadLocalOnboardingProfile()
@@ -205,6 +237,13 @@ const IlmizoShell: React.FC = () => {
     prevModeRef.current = mode;
   }, [currentPos, mode]);
 
+  // Ensure every screen transition lands cleanly at the top of the viewport
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+  }, [mode, adultRoute, kidsRoute]);
+
   // Key outer transition on top-level mode only so Adult & Kids Bottom Navigation Bars
   // stay rock-solid pinned without unmounting/flickering when switching inner tabs.
   const activeScreenKey = mode;
@@ -215,7 +254,8 @@ const IlmizoShell: React.FC = () => {
   return (
     <div
       dir={languageMeta.dir}
-      className="min-h-dvh w-full flex flex-col lg:flex-row bg-[var(--bg-app)] text-[var(--text-primary)] transition-colors"
+      data-safe-area-root="true"
+      className="min-h-dvh w-full flex flex-col lg:flex-row bg-[var(--bg-app)] text-[var(--text-primary)] safe-area-x transition-colors"
     >
       <OfflineIndicator />
       <PWAInstallPromptBanner />
@@ -279,7 +319,7 @@ const IlmizoShell: React.FC = () => {
                 Ilmizo
               </h1>
               <p className="text-xs text-emerald-100/75">
-                Family Islamic Learning
+                {ui.brandSubtitle}
               </p>
             </div>
           </div>
@@ -296,7 +336,7 @@ const IlmizoShell: React.FC = () => {
               }`}
             >
               <User className="w-3.5 h-3.5" />
-              <span>Adult</span>
+              <span>{ui.modeAdult}</span>
             </button>
             <button
               type="button"
@@ -308,7 +348,7 @@ const IlmizoShell: React.FC = () => {
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Kids</span>
+              <span>{ui.modeKids}</span>
             </button>
             <button
               type="button"
@@ -320,7 +360,7 @@ const IlmizoShell: React.FC = () => {
               }`}
             >
               <Lock className="w-3.5 h-3.5" />
-              <span>Parent</span>
+              <span>{ui.modeParent}</span>
             </button>
           </div>
 
@@ -329,10 +369,38 @@ const IlmizoShell: React.FC = () => {
             aria-label="Destination Navigation"
             className="space-y-4 overflow-y-auto pr-1 flex-1 min-h-0"
           >
-            {sidebarGroups.map((group) => (
+            {sidebarGroups.map((group) => {
+              const groupLabelMap: Record<string, string> = {
+                Core: ui.sidebarGroupCore,
+                Worship: ui.sidebarGroupWorship,
+                Learn: ui.sidebarGroupLearn,
+                Tools: ui.sidebarGroupTools,
+                Settings: ui.sidebarGroupSettings,
+              };
+              const adultItemLabelMap: Partial<Record<AdultRoute, string>> = {
+                home: t('home'),
+                quran_list: ui.sidebarQuranMushaf,
+                quran_journal: ui.sidebarQuranJournal,
+                salah: ui.sidebarSalahGuides,
+                hifz: ui.sidebarHifzStudio,
+                lessons: ui.sidebarIslamicLessons,
+                books: ui.sidebarIslamicBooks,
+                duas: ui.sidebarDuasAdhkar,
+                names99: ui.sidebarNames99,
+                seerah: ui.sidebarSeerahLibrary,
+                quizzes: ui.sidebarQuizzesVocab,
+                progress: ui.sidebarProgressStreaks,
+                qibla: ui.sidebarQiblaCompass,
+                tasbih: ui.sidebarTasbihCounter,
+                calendar: ui.sidebarIslamicCalendar,
+                tasks_expenses: ui.sidebarTasksSadaqah,
+                profile: ui.sidebarProfile,
+                more: ui.sidebarMoreSettings,
+              };
+              return (
               <div key={group} className="space-y-1">
                 <p className="text-[11px] font-bold text-emerald-200/65 px-2.5 pb-0.5">
-                  {group}
+                  {groupLabelMap[group] || group}
                 </p>
                 {sidebarItems
                   .filter((item) => item.group === group)
@@ -343,6 +411,10 @@ const IlmizoShell: React.FC = () => {
                         : mode === 'adult' &&
                           (adultRoute === item.route ||
                             (item.route === 'quran_list' && adultRoute === 'quran_read'));
+                    const displayLabel =
+                      mode === 'kids'
+                        ? item.label
+                        : adultItemLabelMap[item.route as AdultRoute] || item.label;
                     return (
                       <button
                         key={item.route}
@@ -361,7 +433,7 @@ const IlmizoShell: React.FC = () => {
                             : 'text-emerald-100/80 hover:bg-white/5 hover:text-white'
                         }`}
                       >
-                        <span className="truncate">{item.label}</span>
+                        <span className="truncate">{displayLabel}</span>
                         {item.route === 'quran_journal' && (
                           <BookMarked className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                         )}
@@ -369,7 +441,8 @@ const IlmizoShell: React.FC = () => {
                     );
                   })}
               </div>
-            ))}
+              );
+            })}
           </nav>
         </div>
 
@@ -388,14 +461,14 @@ const IlmizoShell: React.FC = () => {
               }`}
             >
               {!isAudioMuted ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-              <span>{!isAudioMuted ? 'Sound On' : 'Muted'}</span>
+              <span>{!isAudioMuted ? ui.soundOn : ui.soundMuted}</span>
             </button>
 
             <SelectSheetField
               value={language}
               onChange={(val) => setLanguage(val as any)}
-              title="Choose Language"
-              subtitle="Update app menus and translations"
+              title={ui.chooseLanguageTitle}
+              subtitle={ui.chooseLanguageSub}
               ariaLabel="Select Language"
               variant="dark-pill"
               leftIcon={<Globe className="w-3.5 h-3.5 text-amber-300" />}
@@ -406,14 +479,14 @@ const IlmizoShell: React.FC = () => {
             />
           </div>
           <p className="text-[11px] text-emerald-200/70 text-center">
-            Saved on this device · Works offline
+            {ui.savedOfflineFooter}
           </p>
         </div>
       </aside>
 
       {/* Full-Viewport Native-Feeling Main Workspace (Zero Double Global Header) */}
-      <div className="flex-1 flex flex-col min-h-dvh w-full bg-[var(--bg-app)] text-[var(--text-primary)] relative overflow-x-hidden transition-colors">
-        <main className="flex-1 flex flex-col w-full max-w-5xl mx-auto bg-[var(--bg-app)] text-[var(--text-primary)] overflow-x-hidden relative transition-colors">
+      <div className="flex-1 flex flex-col min-h-dvh w-full bg-[var(--bg-app)] text-[var(--text-primary)] relative overflow-x-clip transition-colors">
+        <main className="flex-1 flex flex-col w-full max-w-5xl mx-auto bg-[var(--bg-app)] text-[var(--text-primary)] overflow-x-clip relative transition-colors">
           <AnimatePresence mode="wait" initial={false} custom={prefersReducedMotion ? 0 : slideDirection}>
             <motion.div
               key={activeScreenKey}

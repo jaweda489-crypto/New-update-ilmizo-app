@@ -32,6 +32,8 @@ import {
 import { LanguageOption } from '../../data/i18n';
 import { CharacterAvatar, MobileStatusBar } from '../pwa/PWAComponents';
 import { SelectSheetField } from '../sheets/SelectSheet';
+import { useTranslation } from '../../context/IlmizoContext';
+import { getDeepUiCopy } from '../../services/deepUiLocalization';
 
 /**
  * Centralized Ilmizo Design Tokens matching the supplied Reference Specification
@@ -183,13 +185,30 @@ export const Islamic3DIcon: React.FC<{
     case 'kaaba':
       return (
         <svg viewBox="0 0 64 64" className={dim} aria-hidden="true">
+          <defs>
+            <linearGradient id="kaabaEmeraldFace" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#14532D" />
+              <stop offset="100%" stopColor="#072215" />
+            </linearGradient>
+            <linearGradient id="kaabaEmeraldSide" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0F3D22" />
+              <stop offset="100%" stopColor="#05180F" />
+            </linearGradient>
+          </defs>
           <circle cx="32" cy="32" r="24" fill="#FEF3C7" opacity="0.55" />
-          <ellipse cx="32" cy="50" rx="20" ry="5" fill="#E2E8F0" stroke="#CBD5E1" strokeWidth="1" />
-          <path d="M15 21 L32 28 L32 49 L15 42 Z" fill="#1E293B" />
-          <path d="M32 28 L49 21 L49 42 L32 49 Z" fill="#0F172A" />
-          <path d="M15 21 L32 15 L49 21 L32 28 Z" fill="#334155" />
-          <path d="M15 27 L32 34 L49 27 L49 31 L32 38 L15 31 Z" fill="#F59E0B" />
-          <rect x="36" y="34" width="4.5" height="8.5" rx="1" fill="#FDE68A" stroke="#D97706" strokeWidth="0.8" transform="skewY(-18)" />
+          <ellipse cx="32" cy="51" rx="18" ry="4" fill="#D4AF37" opacity="0.22" />
+          {/* Top face */}
+          <path d="M16 20 L32 14 L48 20 L32 26 Z" fill="#166534" stroke="#FDE68A" strokeWidth="1" />
+          {/* Left emerald Kiswah face */}
+          <path d="M16 20 L32 26 L32 49 L16 43 Z" fill="url(#kaabaEmeraldFace)" />
+          {/* Right darker emerald Kiswah face */}
+          <path d="M32 26 L48 20 L48 43 L32 49 Z" fill="url(#kaabaEmeraldSide)" />
+          {/* Golden Hizam calligraphy band */}
+          <path d="M16 25.5 L32 31.5 L48 25.5 L48 29.5 L32 35.5 L16 29.5 Z" fill="#F59E0B" />
+          <path d="M16 26.8 L32 32.8 L48 26.8" fill="none" stroke="#FEF9C3" strokeWidth="0.9" opacity="0.85" />
+          {/* Golden Kaaba Door */}
+          <rect x="21" y="34" width="4.5" height="8" rx="0.8" fill="#FDE68A" stroke="#CA8A04" strokeWidth="0.8" transform="skewY(18)" />
+          <rect x="37" y="34" width="4.2" height="5" rx="0.8" fill="#FEF3C7" opacity="0.9" transform="skewY(-18)" />
         </svg>
       );
 
@@ -635,7 +654,7 @@ export const AdultHomeHeroSection: React.FC<{
       />
 
       <div className="relative z-10">
-        <MobileStatusBar time="9:41" light />
+        <MobileStatusBar light />
 
         {/* Row 1: Compact Mode Switcher (Adult Mode | Kids World) + Language + Notifications + Parent Hub */}
         <div className="px-3.5 pt-1 flex items-center justify-between gap-1.5">
@@ -1229,6 +1248,8 @@ export const AdultBottomNav: React.FC<{
   onSelectRoute: (route: AdultRoute) => void;
   t: (key: any) => string;
 }> = ({ activeRoute, onSelectRoute, t }) => {
+  const { language } = useTranslation();
+  const ui = getDeepUiCopy(language);
   const navItems: {
     id: AdultRoute;
     label: string;
@@ -1250,9 +1271,9 @@ export const AdultBottomNav: React.FC<{
     },
     {
       id: 'lessons',
-      label: 'Learn',
+      label: ui.navLearn,
       icon: GraduationCap,
-      match: ['lessons', 'hifz', 'duas', 'names99', 'seerah', 'quizzes', 'progress'],
+      match: ['lessons', 'books', 'hifz', 'duas', 'names99', 'seerah', 'quizzes', 'progress'],
     },
     {
       id: 'more',
@@ -1265,7 +1286,7 @@ export const AdultBottomNav: React.FC<{
   return (
     <nav
       aria-label="Adult Mode Navigation"
-      className="sticky bottom-0 left-0 right-0 z-30 bg-[#09261A]/95 backdrop-blur-md text-emerald-100/85 border-t border-[#D4AF37]/25 px-2 pt-1.5 pb-safe shadow-[0_-8px_24px_rgba(0,0,0,0.24)]"
+      className="sticky bottom-0 left-0 right-0 z-30 rounded-t-[28px] bg-gradient-to-b from-[#0E4027] via-[#0A2E1D] to-[#072014] text-white/90 border-t-[1.5px] border-[#DFB958]/80 px-2 pt-2 pb-safe shadow-[0_-10px_28px_rgba(7,32,20,0.3)] lg:hidden"
     >
       <div className="grid grid-cols-5 items-center max-w-2xl mx-auto">
         {navItems.map((navItem) => {
@@ -1277,18 +1298,18 @@ export const AdultBottomNav: React.FC<{
               type="button"
               onClick={() => onSelectRoute(navItem.id)}
               aria-current={active ? 'page' : undefined}
-              className="flex flex-col items-center justify-center py-0.5 min-h-[52px] transition active:scale-95"
+              className="flex flex-col items-center justify-center py-0.5 min-h-[54px] transition active:scale-95"
             >
               <div
-                className={`px-3.5 py-1.5 rounded-2xl flex flex-col items-center justify-center transition ${
+                className={`px-3.5 py-1.5 rounded-[18px] flex flex-col items-center justify-center transition ${
                   active
-                    ? 'bg-[#14532D] border border-[#D4AF37]/75 text-[#FDE68A] shadow-sm'
-                    : 'text-emerald-100/75 hover:text-white'
+                    ? 'bg-gradient-to-b from-[#1E6C41]/95 to-[#114228]/95 border-[1.5px] border-[#FDE68A] text-[#FDE68A] shadow-[0_0_18px_rgba(253,230,138,0.45)]'
+                    : 'text-white/85 hover:text-white'
                 }`}
               >
-                <Icon className="w-[18px] h-[18px]" />
+                <Icon className={`w-5 h-5 ${active && navItem.id === 'home' ? 'fill-current' : ''}`} />
                 <span
-                  className={`text-[11px] mt-0.5 whitespace-nowrap leading-none ${
+                  className={`text-[11px] mt-1 whitespace-nowrap leading-none ${
                     active ? 'font-extrabold text-[#FDE68A]' : 'font-semibold'
                   }`}
                 >

@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(IlmizoBillingPlugin.class);
         registerPlugin(IlmizoPrayerWidgetPlugin.class);
         registerPlugin(IlmizoMediaSessionPlugin.class);
+        registerPlugin(IlmizoSalahBlockerPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
