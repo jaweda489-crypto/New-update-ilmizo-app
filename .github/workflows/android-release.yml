@@ -17,7 +17,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -28,11 +30,16 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
       - name: Install dependencies & build web bundle
         run: |
-          npm ci
-          npm run build
-          npx cap sync android
+          bun install --frozen-lockfile
+          bun run build
+          bunx cap sync android
 
       - name: Restore optional Play Store upload keystore from GitHub Secrets
         if: ${{ secrets.ILMIZO_KEYSTORE_BASE64 != '' }}
@@ -53,6 +60,7 @@ jobs:
       - name: Build Debug APK & Play Store Release AAB
         run: |
           cd android
+          gradle wrapper --gradle-version 8.14.3
           chmod +x gradlew
           ./gradlew assembleDebug bundleRelease
 
