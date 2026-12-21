@@ -138,6 +138,19 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.use(express.json({ limit: '14mb' }));
+  app.use((err: Error & { status?: number; type?: string }, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api/') && err) {
+      if (err.type === 'entity.too.large' || err.status === 413) {
+        res.status(413).json({ ok: false, error: 'Request payload is too large (limit 14MB).' });
+        return;
+      }
+      if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+        res.status(400).json({ ok: false, error: 'Invalid JSON request body.' });
+        return;
+      }
+    }
+    next(err);
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -1229,6 +1242,10 @@ EVALUATION GUIDELINES (CHILD-FRIENDLY & HONEST):
       const statusCode = /429|quota|rate limit/i.test(message) ? 429 : 502;
       res.status(statusCode).json({ ok: false, error: message });
     }
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'API endpoint not found.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {

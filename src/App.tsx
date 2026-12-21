@@ -208,6 +208,14 @@ const IlmizoShell: React.FC = () => {
     () => loadLocalOnboardingProfile().status === 'pending'
   );
 
+  // Persist initial 'pending' status so IlmizoProvider's default auto-save to
+  // ilmizo_master_state_v1 does not cause reload to misclassify a new user as an upgrader.
+  useEffect(() => {
+    if (onboardingProfile.status === 'pending') {
+      saveLocalOnboardingProfile(onboardingProfile);
+    }
+  }, [onboardingProfile]);
+
   useEffect(() => {
     const handleReplay = () => {
       setOnboardingProfile(loadLocalOnboardingProfile());
@@ -509,15 +517,17 @@ const IlmizoShell: React.FC = () => {
               }}
               className="flex-1 flex flex-col will-change-transform"
             >
-              <Suspense fallback={<ScreenSkeleton />}>
-                {mode === 'adult' && <AdultModeView />}
-                {mode === 'kids' && <KidsWorldView />}
-                {mode === 'parent' && (
-                  <div className="w-full flex-1 flex flex-col">
-                    <ParentHubView />
-                  </div>
-                )}
-              </Suspense>
+              <AppErrorBoundary resetKey={`${mode}:${adultRoute}:${kidsRoute}`}>
+                <Suspense fallback={<ScreenSkeleton />}>
+                  {mode === 'adult' && <AdultModeView />}
+                  {mode === 'kids' && <KidsWorldView />}
+                  {mode === 'parent' && (
+                    <div className="w-full flex-1 flex flex-col">
+                      <ParentHubView />
+                    </div>
+                  )}
+                </Suspense>
+              </AppErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </main>
@@ -529,10 +539,84 @@ const IlmizoShell: React.FC = () => {
   );
 };
 
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode; resetKey?: string },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      message: error?.message || 'Unexpected display error occurred.',
+    };
+  }
+
+  componentDidUpdate(prevProps: { children: React.ReactNode; resetKey?: string }) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
+    return (
+      <div
+        role="alert"
+        className="flex-1 flex items-center justify-center p-6 min-h-[50dvh]"
+      >
+        <div className="max-w-md w-full rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-100 dark:bg-amber-400/20 text-amber-800 dark:text-amber-300 flex items-center justify-center font-extrabold text-xl">
+            !
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-extrabold text-[var(--text-primary)]">
+              Something went wrong loading this screen
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Your saved Quran, Salah, and family data are safe on this device.
+            </p>
+            {this.state.message && (
+              <p className="text-[11px] font-mono text-[var(--text-muted)] break-words pt-1">
+                {this.state.message}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--text-primary)] transition hover:opacity-90"
+            >
+              Try Again
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="min-h-[44px] px-4 rounded-xl bg-[#14532D] text-white text-xs font-extrabold transition hover:bg-emerald-800"
+            >
+              Reload App
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
+
 export default function App() {
   return (
     <IlmizoProvider>
-      <IlmizoShell />
+      <AppErrorBoundary>
+        <IlmizoShell />
+      </AppErrorBoundary>
     </IlmizoProvider>
   );
 }

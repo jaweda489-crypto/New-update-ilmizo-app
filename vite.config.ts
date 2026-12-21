@@ -3,7 +3,6 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig, Plugin } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
 
 function excludeAistudioFromDist(): Plugin {
   return {
@@ -18,16 +17,13 @@ function excludeAistudioFromDist(): Plugin {
   };
 }
 
-export default defineConfig(({ command }) => {
-  return {
-    plugins: [
-      react(),
-      tailwindcss(),
-      excludeAistudioFromDist(),
-      ...(command === 'build'
-        ? [
-            VitePWA({
-              registerType: 'autoUpdate',
+export default defineConfig(async ({ command }) => {
+  const pwaPlugins: Plugin[] = [];
+  if (command === 'build') {
+    const { VitePWA } = await import('vite-plugin-pwa');
+    pwaPlugins.push(
+      ...VitePWA({
+        registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
@@ -130,9 +126,16 @@ export default defineConfig(({ command }) => {
             },
           ],
         },
-            }),
-          ]
-        : []),
+      })
+    );
+  }
+
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      excludeAistudioFromDist(),
+      ...pwaPlugins,
     ],
     optimizeDeps: {
       entries: ['index.html'],
@@ -151,7 +154,7 @@ export default defineConfig(({ command }) => {
       chunkSizeWarningLimit: 750,
       rolldownOptions: {
         output: {
-          manualChunks(id) {
+          manualChunks(id: string) {
             if (id.includes('node_modules')) {
               if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
                 return 'vendor-react';
@@ -165,6 +168,9 @@ export default defineConfig(({ command }) => {
               if (id.includes('@capacitor/')) {
                 return 'vendor-capacitor';
               }
+            }
+            if (id.includes('/src/data/expandedDuasAndLessons')) {
+              return 'data-duas-lessons';
             }
             if (id.includes('/src/data/islamicContent')) {
               return 'data-islamic-content';

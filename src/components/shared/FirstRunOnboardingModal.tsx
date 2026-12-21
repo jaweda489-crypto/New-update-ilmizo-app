@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, BookOpen, Check, Clock, ShieldCheck, Sparkles, User, X } from 'lucide-react';
 import {
   AdultPrimaryGoal,
@@ -77,6 +77,20 @@ export const FirstRunOnboardingModal: React.FC<FirstRunOnboardingModalProps> = (
   );
   const [childAvatar, setChildAvatar] = useState<'Ayaan' | 'Ayla' | 'Mizo'>('Ayaan');
   const [useSeniorLayout, setUseSeniorLayout] = useState<boolean>(() => loadSeniorMinimalMode());
+
+  useEffect(() => {
+    if (!open) return;
+    const nextMode = initialProfile?.primaryMode || DEFAULT_LOCAL_ONBOARDING_PROFILE.primaryMode;
+    setStep(1);
+    setPrimaryMode(nextMode);
+    setAdultGoal(initialProfile?.adultGoal || DEFAULT_LOCAL_ONBOARDING_PROFILE.adultGoal);
+    setAdultDailyMinutes(initialProfile?.adultDailyMinutes || 10);
+    setIncludeChild(nextMode !== 'adult');
+    setChildName(defaultChildName);
+    setChildAgeBand(initialProfile?.childAgeBand || '7-9');
+    setChildFocus(initialProfile?.childFocus || 'balanced');
+    setUseSeniorLayout(loadSeniorMinimalMode());
+  }, [open, initialProfile, defaultChildName]);
 
   const sevenDayPreview = useMemo(
     () =>
